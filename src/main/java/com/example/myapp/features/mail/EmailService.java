@@ -22,21 +22,21 @@ public class EmailService {
     public void sendWelcomeEmail(String toEmail, String fullName) {
         log.info("Preparing welcome email for recipient: {}", toEmail);
         try {
-            String sender = (fromEmail != null && !fromEmail.isBlank()) ? fromEmail : "noreply@jencastudio.com";
+            String sender = (fromEmail != null && !fromEmail.isBlank()) ? fromEmail : "noreply@leonixstudio.com";
 
             MimeMessage mimeMessage = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, "utf-8");
 
-            helper.setFrom(sender, "Jenca Studio / LeoNix");
+            helper.setFrom(sender, "Leonix Studio / LeoNix");
             helper.setTo(toEmail);
-            helper.setSubject("Chào mừng bạn gia nhập LeoNix / Jenca Studio!");
+            helper.setSubject("Chào mừng bạn gia nhập LeoNix / Leonix Studio!");
 
             String displayName = (fullName != null && !fullName.isBlank()) ? fullName : "bạn";
             String htmlContent = """
                 <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #e5e1d7; border-radius: 12px; background-color: #f9f5ec; color: #102a32;">
                     <h2 style="color: #025066; margin-bottom: 16px;">Chào mừng %s đến với Studio!</h2>
                     <p style="font-size: 15px; line-height: 1.6; color: #495c62;">
-                        Chúc mừng bạn đã tạo tài khoản thành công tại <strong>LeoNix / Jenca Studio</strong> — Xưởng sáng tạo video AI & hình ảnh cinematic hàng đầu.
+                        Chúc mừng bạn đã tạo tài khoản thành công tại <strong>LeoNix / Leonix Studio</strong> — Xưởng sáng tạo video AI & hình ảnh cinematic hàng đầu.
                     </p>
                     <div style="margin: 24px 0; padding: 16px; background-color: #ffffff; border-radius: 8px; border: 1px solid #d3cdc1;">
                         <p style="margin: 0; font-size: 14px; color: #102a32;"><strong>Email đăng nhập:</strong> %s</p>
@@ -52,7 +52,7 @@ public class EmailService {
                     </div>
                     <hr style="border: none; border-top: 1px solid #e5e1d7; margin: 24px 0;" />
                     <p style="font-size: 12px; color: #5a696e; text-align: center;">
-                        © 2026 Jenca Studio · LeoNix Studio. Email này được gửi tự động, vui lòng không phản hồi trực tiếp.
+                        © 2026 Leonix Studio · LeoNix Studio. Email này được gửi tự động, vui lòng không phản hồi trực tiếp.
                     </p>
                 </div>
             """.formatted(displayName, toEmail);
