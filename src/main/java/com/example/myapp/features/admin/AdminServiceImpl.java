@@ -355,6 +355,7 @@ public class AdminServiceImpl implements AdminService {
         endpoint.setPriority(request.getPriority() != null ? request.getPriority() : 1);
         endpoint.setWeight(request.getWeight() != null ? request.getWeight() : 100);
         endpoint.setEndpointUrl(request.getEndpointUrl());
+        endpoint.setPollingUrlTemplate(request.getPollingUrlTemplate());
         endpoint.setHttpMethod(request.getHttpMethod() != null ? request.getHttpMethod() : "POST");
         endpoint.setHeadersTemplate(request.getHeadersTemplate() != null ? request.getHeadersTemplate() : "{}");
         if (request.getApiKey() != null && !request.getApiKey().isBlank()) {

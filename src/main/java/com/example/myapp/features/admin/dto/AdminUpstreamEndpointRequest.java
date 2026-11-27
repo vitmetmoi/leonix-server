@@ -13,6 +13,7 @@ public class AdminUpstreamEndpointRequest {
     private Integer weight;
     @NotBlank
     private String endpointUrl;
+    private String pollingUrlTemplate;
     private String httpMethod;
     private String headersTemplate;
     private String apiKey;

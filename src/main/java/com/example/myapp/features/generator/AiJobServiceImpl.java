@@ -12,6 +12,7 @@ import com.example.myapp.features.library.MediaAssetRepository;
 import com.example.myapp.features.wallet.WalletService;
 import com.example.myapp.features.workspace.Project;
 import com.example.myapp.features.workspace.ProjectRepository;
+import com.example.myapp.features.requestaudit.RequestAuditService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
@@ -35,6 +36,8 @@ public class AiJobServiceImpl implements AiJobService {
     private final WalletService walletService;
     private final AiGatewayService aiGatewayService;
     private final MediaAssetRepository mediaAssetRepository;
+    private final JobMediaService jobMediaService;
+    private final RequestAuditService requestAuditService;
 
     @Override
     @Transactional
@@ -83,12 +86,14 @@ public class AiJobServiceImpl implements AiJobService {
 
         // Dispatch to AI gateway with fallback cURL chain
         Map<String, Object> dispatchParams = new HashMap<>();
+        dispatchParams.put("model", model.getId());
         dispatchParams.put("prompt", request.getPrompt());
         dispatchParams.put("mode", request.getMode());
         dispatchParams.put("duration", request.getDuration());
         dispatchParams.put("resolution", request.getResolution());
         dispatchParams.put("aspectRatio", request.getAspectRatio());
         if (request.getReferenceImages() != null && !request.getReferenceImages().isEmpty()) {
+            dispatchParams.put("referenceImages", request.getReferenceImages());
             dispatchParams.put("referenceImageUrl", request.getReferenceImages().get(0));
         }
 
@@ -103,27 +108,27 @@ public class AiJobServiceImpl implements AiJobService {
 
             // Auto-refund reserved credits
             walletService.refundCredits(user, cost, jobUuid);
+            requestAuditService.recordError(savedJob, "DISPATCH", dispatchResult.getErrorMessage());
             return mapToJobResponse(savedJob);
         }
 
-        // Job succeeded
+        // Job succeeded. If the upstream reported a completed result inline, finalize now;
+        // otherwise keep the job PROCESSING so the polling scheduler can advance it.
+        savedJob.setWorkerTaskId(dispatchResult.getWorkerTaskId());
+        savedJob.setUpstreamEndpointId(dispatchResult.getUpstreamEndpointId());
+
+        if (dispatchResult.isAsynchronous()) {
+            savedJob.setStatus("PROCESSING");
+            savedJob.setProgress(25);
+            aiJobRepository.save(savedJob);
+            log.info("Video job {} is asynchronous (upstream '{}'), awaiting polling", jobUuid, dispatchResult.getUpstreamName());
+            return mapToJobResponse(savedJob);
+        }
+
         String outputUrl = (dispatchResult.getOutputUrl() != null && !dispatchResult.getOutputUrl().isBlank())
                 ? dispatchResult.getOutputUrl()
                 : "/uploads/media/video_" + jobUuid + ".mp4";
-
-        savedJob.setStatus("COMPLETED");
-        savedJob.setProgress(100);
-        savedJob.setOutputMediaUrl(outputUrl);
-        savedJob.setWorkerTaskId(dispatchResult.getWorkerTaskId());
-        savedJob.setFinishedAt(LocalDateTime.now());
-        aiJobRepository.save(savedJob);
-
-        // Commit/Settle wallet credits
-        walletService.settleCredits(user, cost, jobUuid);
-
-        // Create asset in media library
-        createMediaAsset(user, project, savedJob, "VIDEO", outputUrl, request.getPrompt());
-
+        completeJob(savedJob, user, project, "VIDEO", outputUrl, request.getPrompt());
         return mapToJobResponse(savedJob);
     }
 
@@ -160,9 +165,14 @@ public class AiJobServiceImpl implements AiJobService {
         AiJob savedJob = aiJobRepository.save(job);
 
         Map<String, Object> dispatchParams = new HashMap<>();
+        dispatchParams.put("model", model.getId());
         dispatchParams.put("prompt", request.getPrompt());
         dispatchParams.put("resolution", request.getResolution());
         dispatchParams.put("aspectRatio", request.getAspectRatio());
+        if (request.getReferenceImages() != null && !request.getReferenceImages().isEmpty()) {
+            dispatchParams.put("referenceImages", request.getReferenceImages());
+            dispatchParams.put("referenceImageUrl", request.getReferenceImages().get(0));
+        }
 
         UpstreamExecutionResult dispatchResult = aiGatewayService.dispatchWithFallback(
                 model.getId(), request.getMode(), dispatchParams);
@@ -172,6 +182,7 @@ public class AiJobServiceImpl implements AiJobService {
             savedJob.setErrorMessage(dispatchResult.getErrorMessage());
             aiJobRepository.save(savedJob);
             walletService.refundCredits(user, cost, jobUuid);
+            requestAuditService.recordError(savedJob, "DISPATCH", dispatchResult.getErrorMessage());
             return mapToJobResponse(savedJob);
         }
 
@@ -282,6 +293,7 @@ public class AiJobServiceImpl implements AiJobService {
     public void deleteJob(User user, String jobUuid) {
         AiJob job = aiJobRepository.findByJobUuidAndUserId(jobUuid, user.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("AiJob", "jobUuid", jobUuid));
+        cleanupBeforeDelete(job);
         aiJobRepository.delete(job);
         log.info("Deleted job {} by user {}", jobUuid, user.getEmail());
     }
@@ -291,8 +303,72 @@ public class AiJobServiceImpl implements AiJobService {
     public void batchDeleteJobs(User user, List<String> jobUuids) {
         if (jobUuids == null || jobUuids.isEmpty()) return;
         List<AiJob> jobs = aiJobRepository.findByJobUuidInAndUserId(jobUuids, user.getId());
+        jobs.forEach(this::cleanupBeforeDelete);
         aiJobRepository.deleteAll(jobs);
         log.info("Batch deleted {} jobs for user {}", jobs.size(), user.getEmail());
+    }
+
+    /**
+     * Release reserved credits for jobs that never reached a terminal state and remove any
+     * locally persisted media file before the job entity is deleted.
+     */
+    private void cleanupBeforeDelete(AiJob job) {
+        String status = job.getStatus();
+        if ("QUEUED".equals(status) || "PROCESSING".equals(status)) {
+            if (job.getCostCredits() != null && job.getCostCredits().signum() > 0) {
+                walletService.refundCredits(job.getUser(), job.getCostCredits(), job.getJobUuid());
+            }
+        }
+        jobMediaService.deleteLocal(job.getOutputMediaUrl());
+    }
+
+    @Override
+    @Transactional
+    public void finalizeCompletedJob(Long jobId, String outputUrl) {
+        AiJob job = aiJobRepository.findById(jobId)
+                .orElseThrow(() -> new ResourceNotFoundException("AiJob", "id", jobId));
+        if ("COMPLETED".equals(job.getStatus())) {
+            return;
+        }
+        if (outputUrl == null || outputUrl.isBlank()) {
+            throw new IllegalArgumentException("Completed upstream job did not include an output URL");
+        }
+        completeJob(job, job.getUser(), job.getProject(), job.getServiceType(), outputUrl, job.getPrompt());
+    }
+
+    @Override
+    @Transactional
+    public void finalizeFailedJob(Long jobId, String errorMessage) {
+        AiJob job = aiJobRepository.findById(jobId)
+                .orElseThrow(() -> new ResourceNotFoundException("AiJob", "id", jobId));
+        if ("FAILED".equals(job.getStatus()) || "COMPLETED".equals(job.getStatus())) {
+            return;
+        }
+        job.setStatus("FAILED");
+        job.setErrorMessage(errorMessage != null && !errorMessage.isBlank() ? errorMessage : "Upstream job failed");
+        job.setFinishedAt(LocalDateTime.now());
+        aiJobRepository.save(job);
+        if (job.getCostCredits() != null && job.getCostCredits().signum() > 0) {
+            walletService.refundCredits(job.getUser(), job.getCostCredits(), job.getJobUuid());
+        }
+    }
+
+    /**
+     * Finalize a job as COMPLETED: persist the upstream output locally, settle the reserved
+     * credits and create the media-library asset. Used by both the synchronous dispatch path and
+     * the asynchronous polling scheduler.
+     */
+    private void completeJob(AiJob savedJob, User user, Project project, String mediaType, String outputUrl, String promptSnippet) {
+        String localUrl = jobMediaService.downloadToLocal(outputUrl, savedJob.getJobUuid(), mediaType);
+        savedJob.setStatus("COMPLETED");
+        savedJob.setProgress(100);
+        savedJob.setOutputMediaUrl(localUrl);
+        savedJob.setFinishedAt(LocalDateTime.now());
+        aiJobRepository.save(savedJob);
+
+        walletService.settleCredits(user, savedJob.getCostCredits(), savedJob.getJobUuid());
+        requestAuditService.recordSuccess(savedJob, localUrl);
+        createMediaAsset(user, project, savedJob, mediaType, localUrl, promptSnippet);
     }
 
     private void createMediaAsset(User user, Project project, AiJob job, String mediaType, String url, String promptSnippet) {

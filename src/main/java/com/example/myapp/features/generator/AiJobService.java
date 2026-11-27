@@ -13,4 +13,15 @@ public interface AiJobService {
     AiJobResponse getJob(User user, String jobUuid);
     void deleteJob(User user, String jobUuid);
     void batchDeleteJobs(User user, List<String> jobUuids);
+
+    /**
+     * Idempotently finalize an asynchronous job as COMPLETED: download the upstream output locally,
+     * settle the reserved credits once and create the media asset.
+     */
+    void finalizeCompletedJob(Long jobId, String outputUrl);
+
+    /**
+     * Idempotently finalize an asynchronous job as FAILED and refund the reserved credits.
+     */
+    void finalizeFailedJob(Long jobId, String errorMessage);
 }

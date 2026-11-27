@@ -1,0 +1,104 @@
+package com.example.myapp.features.generator;
+
+import com.example.myapp.features.gateway.AiUpstreamEndpoint;
+import com.example.myapp.features.gateway.AiUpstreamEndpointRepository;
+import com.example.myapp.features.gateway.UpstreamHttpUtil;
+import com.fasterxml.jackson.databind.JsonNode;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Polls asynchronous upstream AI jobs and transitions them to terminal states. */
+@Component
+@RequiredArgsConstructor
+@Slf4j
+public class AiJobPollingScheduler {
+
+    private final AiJobRepository aiJobRepository;
+    private final AiUpstreamEndpointRepository upstreamEndpointRepository;
+    private final UpstreamHttpUtil upstreamHttpUtil;
+    private final AiJobService aiJobService;
+
+    @Scheduled(fixedDelayString = "${app.ai-job.poll-interval-ms:10000}")
+    @Transactional
+    public void pollActiveJobs() {
+        List<AiJob> jobs = aiJobRepository.findByStatusInAndWorkerTaskIdIsNotNull(
+                List.of("QUEUED", "PROCESSING"));
+        for (AiJob job : jobs) {
+            try {
+                pollOne(job);
+            } catch (Exception ex) {
+                // A single bad node must not terminate the scheduled loop for all users.
+                log.warn("Polling failed for job {}: {}", job.getJobUuid(), ex.getMessage());
+            }
+        }
+    }
+
+    private void pollOne(AiJob job) {
+        if (job.getUpstreamEndpointId() == null || job.getWorkerTaskId() == null) {
+            return;
+        }
+
+        AiUpstreamEndpoint endpoint = upstreamEndpointRepository.findById(job.getUpstreamEndpointId()).orElse(null);
+        if (endpoint == null || endpoint.getPollingUrlTemplate() == null || endpoint.getPollingUrlTemplate().isBlank()) {
+            return;
+        }
+
+        Map<String, Object> params = new HashMap<>();
+        params.put("TASK_ID", job.getWorkerTaskId());
+        params.put("task_id", job.getWorkerTaskId());
+        params.put("JOB_ID", job.getWorkerTaskId());
+        params.put("job_id", job.getWorkerTaskId());
+        JsonNode root = upstreamHttpUtil.executePoll(endpoint, job.getWorkerTaskId(), params);
+
+        String status = upstreamHttpUtil.resolveMapping(endpoint, root, "status");
+        String outputUrl = upstreamHttpUtil.resolveMapping(endpoint, root, "output_url");
+        String progressRaw = upstreamHttpUtil.resolveMapping(endpoint, root, "progress");
+        Integer progress = parseInt(progressRaw);
+        if (progress != null) {
+            job.setProgress(Math.max(0, Math.min(100, progress)));
+            aiJobRepository.save(job);
+        }
+
+        if (isFailure(status)) {
+            aiJobService.finalizeFailedJob(job.getId(), "Upstream returned status: " + status);
+        } else if (isComplete(status)) {
+            if (outputUrl != null && !outputUrl.isBlank()) {
+                aiJobService.finalizeCompletedJob(job.getId(), outputUrl);
+            } else {
+                log.debug("Job {} reports completion without output URL; waiting for next poll", job.getJobUuid());
+            }
+        } else if (status != null && !status.isBlank()) {
+            job.setStatus("PROCESSING");
+            aiJobRepository.save(job);
+        }
+    }
+
+    private boolean isComplete(String status) {
+        if (status == null) return false;
+        return List.of("COMPLETED", "SUCCEEDED", "SUCCESS", "DONE", "FINISHED").stream()
+                .anyMatch(v -> v.equalsIgnoreCase(status));
+    }
+
+    private boolean isFailure(String status) {
+        if (status == null) return false;
+        return List.of("FAILED", "FAILURE", "ERROR", "CANCELLED", "CANCELED").stream()
+                .anyMatch(v -> v.equalsIgnoreCase(status));
+    }
+
+    private Integer parseInt(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            return (int) Double.parseDouble(value.replace("%", ""));
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+}

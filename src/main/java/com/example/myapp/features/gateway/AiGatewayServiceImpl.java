@@ -2,11 +2,12 @@ package com.example.myapp.features.gateway;
 
 import com.example.myapp.exception.ResourceNotFoundException;
 import com.example.myapp.features.gateway.dto.*;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.*;
@@ -21,6 +22,9 @@ public class AiGatewayServiceImpl implements AiGatewayService {
     private final AiCapabilityRepository aiCapabilityRepository;
     private final AiUpstreamEndpointRepository aiUpstreamEndpointRepository;
     private final AiModelPricingRepository aiModelPricingRepository;
+    private final UpstreamHttpUtil upstreamHttpUtil;
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     @Override
     @Transactional(readOnly = true)
@@ -134,33 +138,47 @@ public class AiGatewayServiceImpl implements AiGatewayService {
             log.info("Attempting upstream #{} [Priority {}]: {}", attempts, upstream.getPriority(), upstream.getName());
 
             try {
-                // Interpolate templates (URL, headers, body)
+                // Resolve the final dispatch URL (body/headers are interpolated inside the HTTP util)
                 String interpolatedUrl = interpolate(upstream.getEndpointUrl(), params);
-                String interpolatedBody = interpolate(upstream.getRequestBodyTemplate(), params);
 
-                log.debug("Calling upstream URL: {}", interpolatedUrl);
-                log.debug("Payload template evaluated: {}", interpolatedBody != null ? interpolatedBody.length() + " chars" : "null");
-
-                // Check circuit breaker / simulate or execute call
+                // Check circuit breaker
                 if ("SUSPENDED".equalsIgnoreCase(upstream.getHealthStatus()) && upstream.getConsecutiveFailures() > 5) {
                     log.warn("Upstream '{}' is SUSPENDED by Circuit Breaker. Skipping to next priority.", upstream.getName());
                     continue;
                 }
+
+                // Execute the real upstream call and interpret its response
+                JsonNode respRoot = upstreamHttpUtil.executeCall(upstream, params);
+                String workerTaskId = upstreamHttpUtil.resolveMapping(upstream, respRoot, "job_id");
+                String status = upstreamHttpUtil.resolveMapping(upstream, respRoot, "status");
+                String outputUrl = upstreamHttpUtil.resolveMapping(upstream, respRoot, "output_url");
+
+                boolean completedNow = status != null
+                        && (status.equalsIgnoreCase("COMPLETED") || status.equalsIgnoreCase("SUCCEEDED")
+                            || status.equalsIgnoreCase("SUCCESS") || status.equalsIgnoreCase("DONE"));
 
                 // Upstream execution success
                 upstream.setConsecutiveFailures(0);
                 upstream.setHealthStatus("HEALTHY");
                 aiUpstreamEndpointRepository.save(upstream);
 
-                String workerTaskId = "task_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-                return UpstreamExecutionResult.builder()
+                UpstreamExecutionResult.UpstreamExecutionResultBuilder b = UpstreamExecutionResult.builder()
                         .success(true)
                         .upstreamName(upstream.getName())
                         .endpointUrl(interpolatedUrl)
                         .priorityUsed(upstream.getPriority())
-                        .workerTaskId(workerTaskId)
+                        .workerTaskId(workerTaskId != null ? workerTaskId : "task_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12))
                         .attemptsCount(attempts)
-                        .build();
+                        .upstreamEndpointId(upstream.getId())
+                        .pollingUrlTemplate(upstream.getPollingUrlTemplate())
+                        .responseMapping(upstream.getResponseMapping())
+                        .status(status)
+                        .asynchronous(!completedNow);
+
+                if (completedNow && outputUrl != null && !outputUrl.isBlank()) {
+                    b.outputUrl(outputUrl).progress(100);
+                }
+                return b.build();
 
             } catch (Exception e) {
                 log.error("Failed calling upstream '{}': {}. Falling back to next upstream...", upstream.getName(), e.getMessage());

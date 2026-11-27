@@ -27,6 +27,8 @@ public interface AiJobRepository extends JpaRepository<AiJob, Long> {
 
     List<AiJob> findByJobUuidInAndUserId(List<String> jobUuids, Long userId);
 
+    List<AiJob> findByStatusInAndWorkerTaskIdIsNotNull(List<String> statuses);
+
     long countByUserIdAndStatus(Long userId, String status);
 
     long countByUserId(Long userId);

@@ -19,4 +19,11 @@ public class UpstreamExecutionResult {
     private String rawResponse;
     private String errorMessage;
     private int attemptsCount;
+    private Long upstreamEndpointId;
+    private String pollingUrlTemplate;
+    private String responseMapping;
+    private String status;
+    private Integer progress;
+    private Integer queueAhead;
+    private boolean asynchronous;
 }

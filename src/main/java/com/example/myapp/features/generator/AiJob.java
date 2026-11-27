@@ -77,6 +77,9 @@ public class AiJob {
     @Column(name = "worker_task_id", length = 100)
     private String workerTaskId;
 
+    @Column(name = "upstream_endpoint_id")
+    private Long upstreamEndpointId;
+
     @Builder.Default
     @OneToMany(mappedBy = "job", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<JobReferenceMedia> referenceMediaList = new ArrayList<>();
