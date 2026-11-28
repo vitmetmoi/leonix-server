@@ -14,6 +14,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.net.URI;
 
 /** Polls asynchronous upstream AI jobs and transitions them to terminal states. */
 @Component
@@ -58,9 +59,9 @@ public class AiJobPollingScheduler {
         params.put("job_id", job.getWorkerTaskId());
         JsonNode root = upstreamHttpUtil.executePoll(endpoint, job.getWorkerTaskId(), params);
 
-        String status = upstreamHttpUtil.resolveMapping(endpoint, root, "status");
-        String outputUrl = upstreamHttpUtil.resolveMapping(endpoint, root, "output_url");
-        String progressRaw = upstreamHttpUtil.resolveMapping(endpoint, root, "progress");
+        String status = upstreamHttpUtil.resolvePollMapping(endpoint, root, "status");
+        String outputUrl = upstreamHttpUtil.resolvePollMapping(endpoint, root, "output_url");
+        String progressRaw = upstreamHttpUtil.resolvePollMapping(endpoint, root, "progress");
         Integer progress = parseInt(progressRaw);
         if (progress != null) {
             job.setProgress(Math.max(0, Math.min(100, progress)));
@@ -71,6 +72,7 @@ public class AiJobPollingScheduler {
             aiJobService.finalizeFailedJob(job.getId(), "Upstream returned status: " + status);
         } else if (isComplete(status)) {
             if (outputUrl != null && !outputUrl.isBlank()) {
+                outputUrl = normalizeOutputUrl(outputUrl, endpoint.getEndpointUrl());
                 aiJobService.finalizeCompletedJob(job.getId(), outputUrl);
             } else {
                 log.debug("Job {} reports completion without output URL; waiting for next poll", job.getJobUuid());
@@ -78,6 +80,20 @@ public class AiJobPollingScheduler {
         } else if (status != null && !status.isBlank()) {
             job.setStatus("PROCESSING");
             aiJobRepository.save(job);
+        }
+    }
+
+    private String normalizeOutputUrl(String outputUrl, String endpointUrl) {
+        if (outputUrl == null || outputUrl.isBlank() || outputUrl.startsWith("http://") || outputUrl.startsWith("https://")) {
+            return outputUrl;
+        }
+        try {
+            URI base = URI.create(endpointUrl);
+            String path = outputUrl.startsWith("/") ? outputUrl : "/" + outputUrl;
+            return new URI(base.getScheme(), base.getAuthority(), path, null, null).toString();
+        } catch (Exception ex) {
+            log.warn("Could not normalize upstream output URL '{}': {}", outputUrl, ex.getMessage());
+            return outputUrl;
         }
     }
 

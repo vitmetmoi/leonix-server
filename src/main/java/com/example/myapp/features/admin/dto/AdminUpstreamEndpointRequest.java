@@ -19,5 +19,6 @@ public class AdminUpstreamEndpointRequest {
     private String apiKey;
     private String requestBodyTemplate;
     private String responseMapping;
+    private String pollResponseMapping;
     private Boolean isActive;
 }

@@ -52,7 +52,7 @@ public class AiJobServiceImpl implements AiJobService {
                 model.getId(), request.getMode(), request.getResolution(), request.getDuration(), null);
 
         // Reserve credit before execution
-        walletService.reserveCredits(user, cost, jobUuid);
+        reserveCreditsSafely(user, cost, jobUuid, model, "VIDEO");
 
         AiJob job = AiJob.builder()
                 .jobUuid(jobUuid)
@@ -108,7 +108,9 @@ public class AiJobServiceImpl implements AiJobService {
 
             // Auto-refund reserved credits
             walletService.refundCredits(user, cost, jobUuid);
-            requestAuditService.recordError(savedJob, "DISPATCH", dispatchResult.getErrorMessage());
+            requestAuditService.recordErrorDetails(savedJob, "DISPATCH", dispatchResult.getErrorMessage(),
+                    dispatchParams.toString(), dispatchParams.toString(), null,
+                    dispatchResult.getRawResponse(), dispatchResult.getEndpointUrl());
             return mapToJobResponse(savedJob);
         }
 
@@ -145,7 +147,7 @@ public class AiJobServiceImpl implements AiJobService {
                 model.getId(), request.getMode(), request.getResolution(), null, null);
 
         // Reserve credit
-        walletService.reserveCredits(user, cost, jobUuid);
+        reserveCreditsSafely(user, cost, jobUuid, model, "IMAGE");
 
         AiJob job = AiJob.builder()
                 .jobUuid(jobUuid)
@@ -182,7 +184,9 @@ public class AiJobServiceImpl implements AiJobService {
             savedJob.setErrorMessage(dispatchResult.getErrorMessage());
             aiJobRepository.save(savedJob);
             walletService.refundCredits(user, cost, jobUuid);
-            requestAuditService.recordError(savedJob, "DISPATCH", dispatchResult.getErrorMessage());
+            requestAuditService.recordErrorDetails(savedJob, "DISPATCH", dispatchResult.getErrorMessage(),
+                    dispatchParams.toString(), dispatchParams.toString(), null,
+                    dispatchResult.getRawResponse(), dispatchResult.getEndpointUrl());
             return mapToJobResponse(savedJob);
         }
 
@@ -218,7 +222,7 @@ public class AiJobServiceImpl implements AiJobService {
             baseCost = baseCost.multiply(BigDecimal.valueOf(1.15)); // +15% surcharge for SRT
         }
 
-        walletService.reserveCredits(user, baseCost, jobUuid);
+        reserveCreditsSafely(user, baseCost, jobUuid, model, "VOICE");
 
         AiJob job = AiJob.builder()
                 .jobUuid(jobUuid)
@@ -403,6 +407,20 @@ public class AiJobServiceImpl implements AiJobService {
                     .build();
             return aiModelRepository.save(newModel);
         });
+    }
+
+    private void reserveCreditsSafely(User user, BigDecimal amount, String jobUuid, AiModel model, String serviceType) {
+        try {
+            walletService.reserveCredits(user, amount, jobUuid);
+        } catch (RuntimeException ex) {
+            // Keep this at WARN so failed request diagnostics are visible with default console logging.
+            log.warn("Request audit reservation failure: jobUuid={}, user={}, model={}, serviceType={}, amount={}, providerUrl={}, apiKeyMasked={}, error={}",
+                    jobUuid, user != null ? user.getEmail() : null, model != null ? model.getId() : null,
+                    serviceType, amount, "not-selected-before-reservation", "not-available-before-reservation", ex.getMessage());
+            requestAuditService.recordError(jobUuid, user != null ? user.getEmail() : null,
+                    model != null ? model.getId() : null, serviceType, "RESERVATION", ex.getMessage());
+            throw ex;
+        }
     }
 
     private Project getProjectIfPresent(Long projectId, User user) {

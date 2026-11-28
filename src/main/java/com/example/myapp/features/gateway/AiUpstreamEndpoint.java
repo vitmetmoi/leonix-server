@@ -65,6 +65,10 @@ public class AiUpstreamEndpoint {
     @Column(name = "response_mapping", nullable = false, columnDefinition = "TEXT")
     private String responseMapping;
 
+    @Column(name = "poll_response_mapping", nullable = false, columnDefinition = "TEXT")
+    @Builder.Default
+    private String pollResponseMapping = "{}";
+
     @Column(name = "polling_url_template", length = 500)
     private String pollingUrlTemplate;
 

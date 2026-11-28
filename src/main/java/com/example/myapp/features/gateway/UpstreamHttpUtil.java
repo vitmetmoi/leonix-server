@@ -87,7 +87,19 @@ public class UpstreamHttpUtil {
      * or path is not present.
      */
     public String resolveMapping(AiUpstreamEndpoint endpoint, JsonNode root, String key) {
-        Map<String, String> mapping = parseStringMap(endpoint.getResponseMapping());
+        return resolveFromMapping(endpoint.getResponseMapping(), root, key);
+    }
+
+    public String resolvePollMapping(AiUpstreamEndpoint endpoint, JsonNode root, String key) {
+        String mappingJson = endpoint.getPollResponseMapping();
+        if (mappingJson == null || mappingJson.isBlank() || "{}".equals(mappingJson.trim())) {
+            mappingJson = endpoint.getResponseMapping();
+        }
+        return resolveFromMapping(mappingJson, root, key);
+    }
+
+    private String resolveFromMapping(String mappingJson, JsonNode root, String key) {
+        Map<String, String> mapping = parseStringMap(mappingJson);
         String path = mapping.get(key);
         if (path == null || root == null) {
             return null;
@@ -95,6 +107,11 @@ public class UpstreamHttpUtil {
         JsonNode node = navigate(root, path);
         if (node == null || node.isNull()) {
             return null;
+        }
+        if (node.isArray()) {
+            if (node.isEmpty()) return null;
+            JsonNode first = node.get(0);
+            return first == null || first.isNull() ? null : (first.isTextual() ? first.asText() : first.toString());
         }
         return node.isTextual() ? node.asText() : node.toString();
     }
@@ -140,7 +157,14 @@ public class UpstreamHttpUtil {
                 if (!name.isEmpty()) {
                     node = node.get(name);
                 }
-                node = node.get(idx);
+                if (node == null || !node.isArray()) {
+                    return null;
+                }
+                try {
+                    node = node.get(Integer.parseInt(idx));
+                } catch (NumberFormatException ex) {
+                    return null;
+                }
             } else {
                 node = node.get(segment);
             }

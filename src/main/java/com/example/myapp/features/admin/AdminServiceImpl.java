@@ -363,6 +363,7 @@ public class AdminServiceImpl implements AdminService {
         }
         endpoint.setRequestBodyTemplate(request.getRequestBodyTemplate() != null ? request.getRequestBodyTemplate() : "{}");
         endpoint.setResponseMapping(request.getResponseMapping() != null ? request.getResponseMapping() : "{}");
+        endpoint.setPollResponseMapping(request.getPollResponseMapping() != null ? request.getPollResponseMapping() : "{}");
         endpoint.setIsActive(request.getIsActive() != null ? request.getIsActive() : true);
         endpoint.setHealthStatus("HEALTHY");
 
