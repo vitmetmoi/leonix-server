@@ -433,17 +433,26 @@ public class AiJobServiceImpl implements AiJobService {
                 ? job.getReferenceMediaList().stream().map(JobReferenceMedia::getFileUrl).collect(Collectors.toList())
                 : Collections.emptyList();
 
+        String modelId = job.getModel() != null ? job.getModel().getId() : null;
+        String modelName = job.getModel() != null && job.getModel().getName() != null
+                ? job.getModel().getName()
+                : modelId;
+        String outputMedia = job.getOutputMediaUrl();
+
         return AiJobResponse.builder()
+                .id(job.getId())
                 .jobUuid(job.getJobUuid())
                 .serviceType(job.getServiceType())
                 .inputMode(job.getInputMode())
-                .modelId(job.getModel() != null ? job.getModel().getId() : null)
+                .modelId(modelId)
+                .model(modelName)
                 .prompt(job.getPrompt())
                 .negativePrompt(job.getNegativePrompt())
                 .status(job.getStatus())
                 .progress(job.getProgress())
                 .costCredits(job.getCostCredits())
-                .outputMediaUrl(job.getOutputMediaUrl())
+                .outputMediaUrl(outputMedia)
+                .outputUrl(outputMedia)
                 .errorMessage(job.getErrorMessage())
                 .projectId(job.getProject() != null ? job.getProject().getId() : null)
                 .projectName(job.getProject() != null ? job.getProject().getName() : null)

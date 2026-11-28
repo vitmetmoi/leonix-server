@@ -14,16 +14,19 @@ import java.util.List;
 @AllArgsConstructor
 @Builder
 public class AiJobResponse {
+    private Long id;
     private String jobUuid;
     private String serviceType;
     private String inputMode;
     private String modelId;
+    private String model;
     private String prompt;
     private String negativePrompt;
     private String status;
     private Integer progress;
     private BigDecimal costCredits;
     private String outputMediaUrl;
+    private String outputUrl;
     private String errorMessage;
     private Long projectId;
     private String projectName;
