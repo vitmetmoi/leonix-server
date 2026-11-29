@@ -8,6 +8,7 @@ permissions:
   contents: read
 jobs:
   build:
+    environment: leonix-server
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
