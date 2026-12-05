@@ -273,7 +273,9 @@ public class AdminServiceImpl implements AdminService {
         List<AiCapability> caps = capabilityRepository.findByModelIdAndIsActiveTrue(modelId);
         if (caps.isEmpty()) {
             String defaultCap = "VOICE".equalsIgnoreCase(model.getServiceType()) ? "tts"
-                    : "IMAGE".equalsIgnoreCase(model.getServiceType()) ? "t2i" : "t2v";
+                    : "IMAGE".equalsIgnoreCase(model.getServiceType()) ? "t2i"
+                    : ("SCRIPT".equalsIgnoreCase(model.getServiceType()) || "TEXT".equalsIgnoreCase(model.getServiceType())) ? "script"
+                    : "t2v";
             AiCapability newCap = AiCapability.builder()
                     .model(model)
                     .capabilityCode(defaultCap)

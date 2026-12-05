@@ -3,6 +3,9 @@ package com.example.myapp.config;
 import com.example.myapp.features.auth.User;
 import com.example.myapp.features.auth.UserRepository;
 import com.example.myapp.features.gateway.*;
+import com.example.myapp.features.script.ScriptConfig;
+import com.example.myapp.features.script.ScriptConfigRepository;
+import com.example.myapp.features.script.ScriptStyleCatalog;
 import com.example.myapp.features.wallet.WalletService;
 import com.example.myapp.features.workspace.PromptTemplate;
 import com.example.myapp.features.workspace.PromptTemplateRepository;
@@ -27,6 +30,7 @@ public class DataInitializer implements CommandLineRunner {
     private final AiCapabilityRepository capabilityRepository;
     private final AiModelPricingRepository pricingRepository;
     private final PromptTemplateRepository promptTemplateRepository;
+    private final ScriptConfigRepository scriptConfigRepository;
     private final UserRepository userRepository;
     private final WalletService walletService;
     private final PasswordEncoder passwordEncoder;
@@ -44,6 +48,73 @@ public class DataInitializer implements CommandLineRunner {
                     .build());
             walletService.getOrCreateWallet(admin);
             log.info("Initialized default ADMIN user: admin@leonix.ai / admin123");
+        }
+
+        if (aiModelRepository.findById("gemini-2.5-flash").isEmpty()
+                && aiModelRepository.findByServiceTypeAndIsActiveTrueOrderByDisplayOrderAsc("SCRIPT").isEmpty()) {
+            AiDispatchGroup dgScript = dispatchGroupRepository.findByGroupCode("dg-script-llm")
+                    .orElseGet(() -> dispatchGroupRepository.save(AiDispatchGroup.builder()
+                            .groupCode("dg-script-llm")
+                            .name("Script Writer LLM Cluster")
+                            .strategy("PRIORITY_FAILOVER")
+                            .failoverStatusCodes("429,500,502,503,504")
+                            .maxRetriesPerUpstream(1)
+                            .timeoutMs(60000)
+                            .build()));
+
+            if (upstreamEndpointRepository.findByDispatchGroupIdAndIsActiveTrueOrderByPriorityAsc(dgScript.getId()).isEmpty()) {
+                upstreamEndpointRepository.save(AiUpstreamEndpoint.builder()
+                        .dispatchGroup(dgScript)
+                        .name("Gemini 2.5 Flash LLM Node")
+                        .priority(1)
+                        .weight(100)
+                        .endpointUrl("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
+                        .httpMethod("POST")
+                        .headersTemplate("{\"Authorization\": \"Bearer {{API_KEY}}\", \"Content-Type\": \"application/json\"}")
+                        .requestBodyTemplate("{\"model\": \"{{MODEL}}\", \"messages\": [{\"role\": \"system\", \"content\": \"{{SYSTEM_PROMPT}}\"}, {\"role\": \"user\", \"content\": \"{{PROMPT}}\"}], \"temperature\": {{TEMPERATURE}}, \"max_tokens\": {{MAX_TOKENS}}}")
+                        .responseMapping("{\"output_text\": \"choices[0].message.content\"}")
+                        .isActive(true)
+                        .healthStatus("HEALTHY")
+                        .build());
+            }
+
+            AiModel scriptModel = aiModelRepository.save(AiModel.builder()
+                    .id("gemini-2.5-flash")
+                    .name("Gemini 2.5 Flash (Script)")
+                    .provider("google")
+                    .serviceType("SCRIPT")
+                    .capabilities("{\"languages\": [\"vi\", \"en\"]}")
+                    .isActive(true)
+                    .displayOrder(6)
+                    .build());
+
+            capabilityRepository.save(AiCapability.builder()
+                    .model(scriptModel)
+                    .capabilityCode("script")
+                    .name("Script Writer")
+                    .dispatchGroup(dgScript)
+                    .isActive(true)
+                    .build());
+            log.info("Initialized default SCRIPT AiModel: gemini-2.5-flash");
+        }
+
+        if (scriptConfigRepository.findByConfigKey(ScriptConfig.DEFAULT_KEY).isEmpty()) {
+            AiModel defaultScriptModel = aiModelRepository.findByServiceTypeAndIsActiveTrueOrderByDisplayOrderAsc("SCRIPT")
+                    .stream().findFirst().orElse(null);
+            scriptConfigRepository.save(ScriptConfig.builder()
+                    .configKey(ScriptConfig.DEFAULT_KEY)
+                    .modelId(defaultScriptModel != null ? defaultScriptModel.getId() : "gemini-2.5-flash")
+                    .provider(defaultScriptModel != null ? defaultScriptModel.getProvider() : "google")
+                    .endpointUrl("gateway://dispatch")
+                    .costCredits(new BigDecimal("2000.00"))
+                    .temperature(0.75)
+                    .maxTokens(4096)
+                    .timeoutMs(60000)
+                    .baseSystemPrompt(ScriptStyleCatalog.DEFAULT_BASE_SYSTEM_PROMPT)
+                    .stylePromptsJson(ScriptStyleCatalog.defaultStylesJson())
+                    .isActive(true)
+                    .build());
+            log.info("Initialized default ScriptConfig for AI Script Writer");
         }
 
         if (aiModelRepository.count() > 0) {
