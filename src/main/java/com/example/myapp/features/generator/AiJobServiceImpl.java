@@ -85,17 +85,15 @@ public class AiJobServiceImpl implements AiJobService {
         }
 
         // Dispatch to AI gateway with fallback cURL chain
-        Map<String, Object> dispatchParams = new HashMap<>();
-        dispatchParams.put("model", model.getId());
-        dispatchParams.put("prompt", request.getPrompt());
-        dispatchParams.put("mode", request.getMode());
-        dispatchParams.put("duration", request.getDuration());
-        dispatchParams.put("resolution", request.getResolution());
-        dispatchParams.put("aspectRatio", request.getAspectRatio());
-        if (request.getReferenceImages() != null && !request.getReferenceImages().isEmpty()) {
-            dispatchParams.put("referenceImages", request.getReferenceImages());
-            dispatchParams.put("referenceImageUrl", request.getReferenceImages().get(0));
-        }
+        Map<String, Object> dispatchParams = buildMediaDispatchParams(
+                model.getId(),
+                request.getPrompt(),
+                request.getMode(),
+                request.getDuration(),
+                request.getResolution(),
+                request.getAspectRatio(),
+                request.getReferenceImages()
+        );
 
         UpstreamExecutionResult dispatchResult = aiGatewayService.dispatchWithFallback(
                 model.getId(), request.getMode(), dispatchParams);
@@ -166,15 +164,15 @@ public class AiJobServiceImpl implements AiJobService {
 
         AiJob savedJob = aiJobRepository.save(job);
 
-        Map<String, Object> dispatchParams = new HashMap<>();
-        dispatchParams.put("model", model.getId());
-        dispatchParams.put("prompt", request.getPrompt());
-        dispatchParams.put("resolution", request.getResolution());
-        dispatchParams.put("aspectRatio", request.getAspectRatio());
-        if (request.getReferenceImages() != null && !request.getReferenceImages().isEmpty()) {
-            dispatchParams.put("referenceImages", request.getReferenceImages());
-            dispatchParams.put("referenceImageUrl", request.getReferenceImages().get(0));
-        }
+        Map<String, Object> dispatchParams = buildMediaDispatchParams(
+                model.getId(),
+                request.getPrompt(),
+                request.getMode() != null && !request.getMode().isBlank() ? request.getMode() : "t2i",
+                null,
+                request.getResolution() != null && !request.getResolution().isBlank() ? request.getResolution() : "1k",
+                request.getAspectRatio() != null && !request.getAspectRatio().isBlank() ? request.getAspectRatio() : "1:1",
+                request.getReferenceImages()
+        );
 
         UpstreamExecutionResult dispatchResult = aiGatewayService.dispatchWithFallback(
                 model.getId(), request.getMode(), dispatchParams);
@@ -421,6 +419,42 @@ public class AiJobServiceImpl implements AiJobService {
                     model != null ? model.getId() : null, serviceType, "RESERVATION", ex.getMessage());
             throw ex;
         }
+    }
+
+    private Map<String, Object> buildMediaDispatchParams(
+            String modelId,
+            String prompt,
+            String mode,
+            String duration,
+            String resolution,
+            String aspectRatio,
+            List<String> referenceImages
+    ) {
+        Map<String, Object> params = new HashMap<>();
+        String safeMode = mode != null && !mode.isBlank() ? mode : "t2i";
+        String safeResolution = resolution != null ? resolution : "";
+        String safeAspectRatio = aspectRatio != null ? aspectRatio : "1:1";
+        String safeDuration = duration != null ? duration : "";
+        List<String> safeRefs = referenceImages != null ? referenceImages : Collections.emptyList();
+        String firstRef = !safeRefs.isEmpty() ? safeRefs.get(0) : "";
+
+        params.put("model", modelId);
+        params.put("MODEL", modelId);
+        params.put("prompt", prompt != null ? prompt : "");
+        params.put("PROMPT", prompt != null ? prompt : "");
+        params.put("mode", safeMode);
+        params.put("MODE", safeMode);
+        params.put("duration", safeDuration);
+        params.put("DURATION", safeDuration);
+        params.put("resolution", safeResolution);
+        params.put("RESOLUTION", safeResolution);
+        params.put("aspectRatio", safeAspectRatio);
+        params.put("ASPECT_RATIO", safeAspectRatio);
+        params.put("referenceImages", safeRefs);
+        params.put("REFERENCE_IMAGES", safeRefs);
+        params.put("referenceImageUrl", firstRef);
+        params.put("REFERENCE_IMAGE_URL", firstRef);
+        return params;
     }
 
     private Project getProjectIfPresent(Long projectId, User user) {

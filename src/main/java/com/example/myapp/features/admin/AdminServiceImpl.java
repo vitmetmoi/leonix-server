@@ -8,14 +8,26 @@ import com.example.myapp.features.gateway.*;
 import com.example.myapp.features.generator.AiJob;
 import com.example.myapp.features.generator.AiJobRepository;
 import com.example.myapp.features.wallet.*;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.RestTemplate;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.net.URI;
+import java.text.Normalizer;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -36,6 +48,8 @@ public class AdminServiceImpl implements AdminService {
     private final AiUpstreamEndpointRepository upstreamEndpointRepository;
     private final AiModelPricingRepository pricingRepository;
     private final WalletService walletService;
+    private final RestTemplate restTemplate;
+    private final ObjectMapper objectMapper;
 
     @Override
     @Transactional(readOnly = true)
@@ -183,11 +197,16 @@ public class AdminServiceImpl implements AdminService {
     @Transactional(readOnly = true)
     public List<AdminModelResponse> listModels() {
         List<AiModel> models = aiModelRepository.findAll(Sort.by(Sort.Direction.ASC, "displayOrder"));
-        List<AdminModelResponse> responses = new ArrayList<>();
+        Map<String, List<AiCapability>> activeCapsByModel = capabilityRepository.findAll().stream()
+                .filter(c -> Boolean.TRUE.equals(c.getIsActive()) && c.getModel() != null)
+                .collect(Collectors.groupingBy(c -> c.getModel().getId()));
+        Map<String, Long> pricingCountByModel = pricingRepository.findAll().stream()
+                .filter(p -> p.getModel() != null)
+                .collect(Collectors.groupingBy(p -> p.getModel().getId(), Collectors.counting()));
 
+        List<AdminModelResponse> responses = new ArrayList<>(models.size());
         for (AiModel m : models) {
-            List<AiCapability> caps = capabilityRepository.findByModelIdAndIsActiveTrue(m.getId());
-            List<AiModelPricing> pricing = pricingRepository.findByModelId(m.getId());
+            List<AiCapability> caps = activeCapsByModel.getOrDefault(m.getId(), Collections.emptyList());
 
             Long dgId = null;
             String dgCode = null;
@@ -207,13 +226,14 @@ public class AdminServiceImpl implements AdminService {
                     .provider(m.getProvider())
                     .serviceType(m.getServiceType())
                     .capabilities(m.getCapabilities())
+                    .avatarUrl(m.getAvatarUrl())
                     .isActive(m.getIsActive())
                     .isMaintenance(m.getIsMaintenance())
                     .displayOrder(m.getDisplayOrder())
                     .dispatchGroupId(dgId)
                     .dispatchGroupCode(dgCode)
                     .dispatchGroupName(dgName)
-                    .pricingCount(pricing.size())
+                    .pricingCount(pricingCountByModel.getOrDefault(m.getId(), 0L).intValue())
                     .createdAt(m.getCreatedAt())
                     .updatedAt(m.getUpdatedAt())
                     .build());
@@ -231,6 +251,9 @@ public class AdminServiceImpl implements AdminService {
         model.setProvider(request.getProvider().trim());
         model.setServiceType(request.getServiceType().trim().toUpperCase());
         model.setCapabilities(request.getCapabilities() != null && !request.getCapabilities().isBlank() ? request.getCapabilities().trim() : "{}");
+        if (request.getAvatarUrl() != null) {
+            model.setAvatarUrl(truncateNullable(trimOrNull(request.getAvatarUrl()), 500));
+        }
         model.setIsActive(request.getIsActive() != null ? request.getIsActive() : true);
         model.setIsMaintenance(request.getIsMaintenance() != null ? request.getIsMaintenance() : false);
         model.setDisplayOrder(request.getDisplayOrder() != null ? request.getDisplayOrder() : 0);
@@ -332,10 +355,28 @@ public class AdminServiceImpl implements AdminService {
     @Override
     @Transactional
     public void deleteDispatchGroup(Long id) {
-        if (!dispatchGroupRepository.existsById(id)) {
-            throw new ResourceNotFoundException("AiDispatchGroup", "id", id);
+        AiDispatchGroup group = dispatchGroupRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("AiDispatchGroup", "id", id));
+
+        // Unbind any model capabilities referencing this dispatch group before deleting
+        // (V1 schema defines ai_capabilities.dispatch_group_id ON DELETE RESTRICT)
+        List<AiCapability> linkedCaps = capabilityRepository.findByDispatchGroupId(id);
+        if (!linkedCaps.isEmpty()) {
+            capabilityRepository.deleteAll(linkedCaps);
+            capabilityRepository.flush();
         }
-        dispatchGroupRepository.deleteById(id);
+
+        List<AiUpstreamEndpoint> endpoints = upstreamEndpointRepository.findByDispatchGroupIdOrderByPriorityAsc(id);
+        if (!endpoints.isEmpty()) {
+            if (group.getUpstreamEndpoints() != null) {
+                group.getUpstreamEndpoints().clear();
+            }
+            upstreamEndpointRepository.deleteAll(endpoints);
+            upstreamEndpointRepository.flush();
+        }
+
+        dispatchGroupRepository.delete(group);
+        dispatchGroupRepository.flush();
     }
 
     @Override
@@ -510,5 +551,1160 @@ public class AdminServiceImpl implements AdminService {
                 .paidAt(p.getPaidAt())
                 .createdAt(p.getCreatedAt())
                 .build();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AdminUpstreamFetchResponse fetchUpstreamModels(AdminUpstreamFetchRequest request) {
+        URI uri;
+        try {
+            uri = URI.create(request.getUrl().trim());
+        } catch (Exception ex) {
+            throw new IllegalArgumentException("URL API upstream không hợp lệ: " + ex.getMessage());
+        }
+        String scheme = uri.getScheme();
+        if (scheme == null
+                || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))
+                || uri.getHost() == null
+                || uri.getHost().isBlank()) {
+            throw new IllegalArgumentException("URL API upstream phải sử dụng http:// hoặc https:// và có host hợp lệ");
+        }
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setAccept(List.of(MediaType.APPLICATION_JSON));
+        headers.set("User-Agent", "LeoNix-Admin/1.0");
+        if (request.getApiKey() != null && !request.getApiKey().isBlank()) {
+            headers.setBearerAuth(request.getApiKey().trim());
+        }
+
+        String rawBody;
+        try {
+            ResponseEntity<String> upstreamRes = restTemplate.exchange(
+                    uri,
+                    HttpMethod.GET,
+                    new HttpEntity<>(headers),
+                    String.class
+            );
+            rawBody = upstreamRes.getBody();
+        } catch (Exception ex) {
+            log.warn("Failed to fetch upstream /models from {}: {}", uri, ex.getMessage());
+            throw new IllegalArgumentException("Không thể kết nối tới API upstream: " + ex.getMessage());
+        }
+
+        if (rawBody == null || rawBody.isBlank()) {
+            throw new IllegalArgumentException("Upstream API trả về dữ liệu trống");
+        }
+
+        JsonNode root;
+        try {
+            root = objectMapper.readTree(rawBody);
+        } catch (Exception ex) {
+            throw new IllegalArgumentException("Phản hồi từ upstream không phải JSON hợp lệ: " + ex.getMessage());
+        }
+
+        JsonNode payload = root;
+        if (root.isObject() && root.has("data") && root.get("data").isObject()
+                && !root.has("models") && !root.has("pricing")) {
+            payload = root.get("data");
+        }
+
+        List<UpstreamModelItem> models = new ArrayList<>();
+        List<UpstreamPricingItem> pricing = new ArrayList<>();
+
+        if (payload.isArray()) {
+            models = objectMapper.convertValue(payload, new TypeReference<List<UpstreamModelItem>>() {});
+        } else if (payload.isObject()) {
+            if (!payload.has("models") && !payload.has("pricing")) {
+                throw new IllegalArgumentException("Payload JSON từ upstream thiếu trường 'models' hoặc 'pricing'");
+            }
+            if (payload.has("models") && payload.get("models").isArray()) {
+                models = objectMapper.convertValue(payload.get("models"), new TypeReference<List<UpstreamModelItem>>() {});
+            }
+            if (payload.has("pricing") && payload.get("pricing").isArray()) {
+                pricing = objectMapper.convertValue(payload.get("pricing"), new TypeReference<List<UpstreamPricingItem>>() {});
+            }
+        } else {
+            throw new IllegalArgumentException("Định dạng JSON từ upstream không được hỗ trợ");
+        }
+
+        Set<String> existingIds = aiModelRepository.findAll().stream()
+                .map(AiModel::getId)
+                .collect(Collectors.toSet());
+
+        int newModelsCount = 0;
+        int existingModelsCount = 0;
+        Map<String, Integer> modelsByType = new LinkedHashMap<>();
+        Set<String> seenModelIds = new HashSet<>();
+
+        for (UpstreamModelItem item : models) {
+            if (item == null || item.getId() == null || item.getId().isBlank()) {
+                continue;
+            }
+            String cleanId = item.getId().trim();
+            if (!seenModelIds.add(cleanId)) {
+                continue;
+            }
+            if (existingIds.contains(cleanId)) {
+                existingModelsCount++;
+            } else {
+                newModelsCount++;
+            }
+            String normalizedType = normalizeServiceType(item.getType(), "IMAGE");
+            modelsByType.merge(normalizedType, 1, Integer::sum);
+        }
+
+        return AdminUpstreamFetchResponse.builder()
+                .sourceUrl(uri.toString())
+                .modelsCount(models.size())
+                .pricingCount(pricing.size())
+                .newModelsCount(newModelsCount)
+                .existingModelsCount(existingModelsCount)
+                .modelsByType(modelsByType)
+                .models(models)
+                .pricing(pricing)
+                .build();
+    }
+
+    @Override
+    @Transactional
+    public AdminBulkSyncModelsResponse bulkSyncModels(AdminBulkSyncModelsRequest request) {
+        List<UpstreamModelItem> incomingModels = request.getModels() != null ? request.getModels() : Collections.emptyList();
+        List<UpstreamPricingItem> incomingPricing = request.getPricing() != null ? request.getPricing() : Collections.emptyList();
+
+        if (incomingModels.isEmpty() && incomingPricing.isEmpty()) {
+            throw new IllegalArgumentException("Danh sách models và pricing đều trống");
+        }
+
+        AiDispatchGroup targetGroup = null;
+        if (request.getDefaultDispatchGroupId() != null) {
+            targetGroup = dispatchGroupRepository.findById(request.getDefaultDispatchGroupId())
+                    .orElseThrow(() -> new ResourceNotFoundException("AiDispatchGroup", "id", request.getDefaultDispatchGroupId()));
+        }
+
+        String defaultProvider = trimOrDefault(request.getDefaultProvider(), "jencastudio");
+        BigDecimal multiplier = request.getSellPriceMultiplier() != null
+                && request.getSellPriceMultiplier().compareTo(BigDecimal.ZERO) > 0
+                ? request.getSellPriceMultiplier()
+                : BigDecimal.ONE;
+        boolean storeSellAsCost = !Boolean.FALSE.equals(request.getStoreUpstreamSellAsCostPrice());
+        boolean updateExistingModels = !Boolean.FALSE.equals(request.getUpdateExistingModels());
+        boolean updateExistingPricing = !Boolean.FALSE.equals(request.getUpdateExistingPricing());
+        boolean replaceModelPricing = Boolean.TRUE.equals(request.getReplaceModelPricing());
+
+        Map<String, AiModel> modelMap = new LinkedHashMap<>();
+        int nextDisplayOrder = 0;
+        for (AiModel m : aiModelRepository.findAll()) {
+            modelMap.put(m.getId(), m);
+            if (m.getDisplayOrder() != null && m.getDisplayOrder() >= nextDisplayOrder) {
+                nextDisplayOrder = m.getDisplayOrder() + 1;
+            }
+        }
+
+        Map<String, List<String>> modelModesMap = new LinkedHashMap<>();
+        for (AiModel m : modelMap.values()) {
+            List<String> modes = extractModesFromCapsString(m.getCapabilities());
+            if (!modes.isEmpty()) {
+                modelModesMap.put(m.getId(), modes);
+            }
+        }
+
+        int modelsCreated = 0;
+        int modelsUpdated = 0;
+        int modelsSkipped = 0;
+        Set<String> touchedModelIds = new LinkedHashSet<>();
+        Map<String, AiModel> modelsToSaveById = new LinkedHashMap<>();
+
+        for (UpstreamModelItem item : incomingModels) {
+            if (item == null || item.getId() == null || item.getId().isBlank()) {
+                modelsSkipped++;
+                continue;
+            }
+            String modelId = truncate(item.getId().trim(), 100);
+            touchedModelIds.add(modelId);
+
+            List<String> itemModes = extractModesFromJsonNode(item.getCaps());
+            if (!itemModes.isEmpty()) {
+                modelModesMap.put(modelId, itemModes);
+            }
+
+            AiModel existing = modelMap.get(modelId);
+            if (existing != null && !updateExistingModels) {
+                modelsSkipped++;
+                continue;
+            }
+
+            boolean isNew = (existing == null);
+            AiModel entity = isNew ? new AiModel() : existing;
+            if (isNew) {
+                entity.setId(modelId);
+                modelsCreated++;
+            } else if (!modelsToSaveById.containsKey(modelId)) {
+                modelsUpdated++;
+            }
+
+            entity.setName(truncate(trimOrDefault(item.getName(), modelId), 150));
+            entity.setProvider(truncate(deriveProvider(modelId, item.getProvider(), defaultProvider), 50));
+            entity.setServiceType(truncate(normalizeServiceType(item.getType(), entity.getServiceType() != null ? entity.getServiceType() : "IMAGE"), 20));
+            entity.setCapabilities(serializeCaps(item.getCaps(), entity.getCapabilities() != null ? entity.getCapabilities() : "{}"));
+            String upstreamAvatar = trimOrNull(item.getAvatarUrl());
+            if (upstreamAvatar != null) {
+                entity.setAvatarUrl(truncateNullable(upstreamAvatar, 500));
+            }
+            entity.setIsActive(parseFlexibleBoolean(item.getIsActive(), entity.getIsActive() != null ? entity.getIsActive() : true));
+            entity.setIsMaintenance(parseFlexibleBoolean(item.getIsMaintenance(), entity.getIsMaintenance() != null ? entity.getIsMaintenance() : false));
+            if (item.getDisplayOrder() != null) {
+                entity.setDisplayOrder(item.getDisplayOrder());
+            } else if (isNew) {
+                entity.setDisplayOrder(nextDisplayOrder++);
+            }
+
+            modelMap.put(modelId, entity);
+            modelsToSaveById.put(modelId, entity);
+        }
+
+        if (!modelsToSaveById.isEmpty()) {
+            List<AiModel> savedModels = aiModelRepository.saveAll(modelsToSaveById.values());
+            for (AiModel saved : savedModels) {
+                modelMap.put(saved.getId(), saved);
+            }
+        }
+
+        List<AiModelPricing> allExistingPricing = pricingRepository.findAll();
+        if (replaceModelPricing && !incomingPricing.isEmpty()) {
+            Set<String> pricingTargetModelIds = incomingPricing.stream()
+                    .filter(p -> p != null && p.getModel() != null && !p.getModel().isBlank())
+                    .map(p -> truncate(p.getModel().trim(), 100))
+                    .filter(modelMap::containsKey)
+                    .collect(Collectors.toSet());
+
+            if (!pricingTargetModelIds.isEmpty()) {
+                List<AiModelPricing> toDelete = allExistingPricing.stream()
+                        .filter(p -> p.getModel() != null && pricingTargetModelIds.contains(p.getModel().getId()))
+                        .toList();
+                if (!toDelete.isEmpty()) {
+                    pricingRepository.deleteAll(toDelete);
+                    pricingRepository.flush();
+                    Set<Long> deletedIds = toDelete.stream().map(AiModelPricing::getId).collect(Collectors.toSet());
+                    allExistingPricing = allExistingPricing.stream()
+                            .filter(p -> !deletedIds.contains(p.getId()))
+                            .toList();
+                }
+            }
+        }
+
+        Map<String, AiModelPricing> existingPricingByKey = new LinkedHashMap<>();
+        for (AiModelPricing p : allExistingPricing) {
+            if (p.getModel() == null) continue;
+            existingPricingByKey.put(
+                    pricingKey(p.getModel().getId(), p.getCapabilityCode(), p.getResolution(), p.getDuration()),
+                    p
+            );
+        }
+
+        int pricingCreated = 0;
+        int pricingUpdated = 0;
+        int pricingSkipped = 0;
+        Map<String, Set<String>> modelPricingCaps = new LinkedHashMap<>();
+        Map<String, AiModelPricing> pricingToSaveByKey = new LinkedHashMap<>();
+
+        for (UpstreamPricingItem pItem : incomingPricing) {
+            if (pItem == null || pItem.getModel() == null || pItem.getModel().isBlank() || pItem.getSellPrice() == null) {
+                pricingSkipped++;
+                continue;
+            }
+            if (pItem.getSellPrice().compareTo(BigDecimal.ZERO) < 0) {
+                pricingSkipped++;
+                continue;
+            }
+            String modelId = truncate(pItem.getModel().trim(), 100);
+            AiModel targetModel = modelMap.get(modelId);
+            if (targetModel == null) {
+                pricingSkipped++;
+                continue;
+            }
+            touchedModelIds.add(modelId);
+
+            String resolvedCap = resolveCapabilityCode(
+                    pItem.getInputMode(),
+                    modelModesMap.get(modelId),
+                    pItem.getServiceType(),
+                    targetModel.getServiceType()
+            );
+            modelPricingCaps.computeIfAbsent(modelId, k -> new LinkedHashSet<>()).add(resolvedCap);
+
+            String resolution = truncateNullable(trimOrNull(pItem.getResolution()), 20);
+            String duration = truncateNullable(trimOrNull(pItem.getDuration()), 20);
+            String priceUnit = truncate(trimOrDefault(pItem.getPriceUnit(), "PER_GENERATION").toUpperCase(Locale.ROOT), 30);
+
+            BigDecimal upstreamSell = pItem.getSellPrice().setScale(4, RoundingMode.HALF_UP);
+            BigDecimal computedSell = pItem.getSellPrice().multiply(multiplier).setScale(4, RoundingMode.HALF_UP);
+            BigDecimal computedCost = pItem.getCostPrice() != null
+                    ? pItem.getCostPrice().setScale(4, RoundingMode.HALF_UP)
+                    : (storeSellAsCost ? upstreamSell : null);
+
+            String key = pricingKey(modelId, resolvedCap, resolution, duration);
+            AiModelPricing existingPrice = existingPricingByKey.get(key);
+            if (existingPrice != null && !updateExistingPricing) {
+                pricingSkipped++;
+                continue;
+            }
+
+            boolean isNewPrice = (existingPrice == null);
+            AiModelPricing pricingEntity = isNewPrice ? new AiModelPricing() : existingPrice;
+            if (isNewPrice) {
+                pricingCreated++;
+            } else if (!pricingToSaveByKey.containsKey(key)) {
+                pricingUpdated++;
+            }
+
+            pricingEntity.setModel(targetModel);
+            pricingEntity.setCapabilityCode(resolvedCap);
+            pricingEntity.setResolution(resolution);
+            pricingEntity.setDuration(duration);
+            pricingEntity.setPriceUnit(priceUnit);
+            pricingEntity.setSellPrice(computedSell);
+            if (computedCost != null || isNewPrice) {
+                pricingEntity.setCostPrice(computedCost);
+            }
+
+            existingPricingByKey.put(key, pricingEntity);
+            pricingToSaveByKey.put(key, pricingEntity);
+        }
+
+        if (!pricingToSaveByKey.isEmpty()) {
+            pricingRepository.saveAll(pricingToSaveByKey.values());
+        }
+
+        int capabilitiesSynced = 0;
+        if (targetGroup != null && !touchedModelIds.isEmpty()) {
+            Map<String, AiCapability> existingCapByKey = new LinkedHashMap<>();
+            Map<String, List<AiCapability>> capsByModel = new LinkedHashMap<>();
+            for (AiCapability cap : capabilityRepository.findAll()) {
+                if (cap.getModel() == null || cap.getCapabilityCode() == null) continue;
+                String mId = cap.getModel().getId();
+                existingCapByKey.put(capKey(mId, cap.getCapabilityCode()), cap);
+                capsByModel.computeIfAbsent(mId, k -> new ArrayList<>()).add(cap);
+            }
+
+            List<AiCapability> capsToSave = new ArrayList<>();
+            for (String modelId : touchedModelIds) {
+                AiModel targetModel = modelMap.get(modelId);
+                if (targetModel == null) continue;
+
+                Set<String> desiredCaps = new LinkedHashSet<>();
+                List<String> jsonModes = modelModesMap.get(modelId);
+                if (jsonModes != null) {
+                    desiredCaps.addAll(jsonModes);
+                }
+                Set<String> pricingCaps = modelPricingCaps.get(modelId);
+                if (pricingCaps != null) {
+                    desiredCaps.addAll(pricingCaps);
+                }
+                if (desiredCaps.isEmpty()) {
+                    desiredCaps.add(defaultCapabilityForService(targetModel.getServiceType()));
+                }
+
+                for (String capCode : desiredCaps) {
+                    String cleanCap = truncate(capCode.trim().toLowerCase(Locale.ROOT), 30);
+                    String cKey = capKey(modelId, cleanCap);
+                    AiCapability cap = existingCapByKey.get(cKey);
+                    if (cap == null) {
+                        cap = AiCapability.builder()
+                                .model(targetModel)
+                                .capabilityCode(cleanCap)
+                                .name(truncate(targetModel.getName() + " (" + cleanCap.toUpperCase(Locale.ROOT) + ")", 150))
+                                .dispatchGroup(targetGroup)
+                                .isActive(true)
+                                .build();
+                    } else {
+                        cap.setDispatchGroup(targetGroup);
+                        cap.setIsActive(true);
+                    }
+                    capsToSave.add(cap);
+                }
+
+                for (AiCapability existingCap : capsByModel.getOrDefault(modelId, Collections.emptyList())) {
+                    String normalized = existingCap.getCapabilityCode().trim().toLowerCase(Locale.ROOT);
+                    if (!desiredCaps.contains(normalized)) {
+                        existingCap.setDispatchGroup(targetGroup);
+                        existingCap.setIsActive(true);
+                        capsToSave.add(existingCap);
+                    }
+                }
+            }
+
+            if (!capsToSave.isEmpty()) {
+                capabilityRepository.saveAll(capsToSave);
+                capabilitiesSynced = capsToSave.size();
+            }
+        }
+
+        return AdminBulkSyncModelsResponse.builder()
+                .modelsCreated(modelsCreated)
+                .modelsUpdated(modelsUpdated)
+                .modelsSkipped(modelsSkipped)
+                .capabilitiesSynced(capabilitiesSynced)
+                .pricingCreated(pricingCreated)
+                .pricingUpdated(pricingUpdated)
+                .pricingSkipped(pricingSkipped)
+                .totalModelsProcessed(incomingModels.size())
+                .totalPricingProcessed(incomingPricing.size())
+                .build();
+    }
+
+    private String pricingKey(String modelId, String capabilityCode, String resolution, String duration) {
+        return modelId.toLowerCase(Locale.ROOT)
+                + "|" + trimOrDefault(capabilityCode, "default").toLowerCase(Locale.ROOT)
+                + "|" + trimOrDefault(resolution, "")
+                + "|" + trimOrDefault(duration, "");
+    }
+
+    private String capKey(String modelId, String capabilityCode) {
+        return modelId.toLowerCase(Locale.ROOT) + "::" + capabilityCode.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private String resolveCapabilityCode(String inputMode, List<String> modelModes, String pricingServiceType, String modelServiceType) {
+        String cleanMode = trimOrNull(inputMode);
+        if (cleanMode != null) {
+            return truncate(cleanMode.toLowerCase(Locale.ROOT), 30);
+        }
+        if (modelModes != null && !modelModes.isEmpty()) {
+            return truncate(modelModes.get(0).toLowerCase(Locale.ROOT), 30);
+        }
+        String type = trimOrNull(pricingServiceType) != null ? pricingServiceType : modelServiceType;
+        return defaultCapabilityForService(type);
+    }
+
+    private String defaultCapabilityForService(String serviceType) {
+        if (serviceType == null) return "t2i";
+        String upper = serviceType.trim().toUpperCase(Locale.ROOT);
+        if ("VOICE".equals(upper) || "AUDIO".equals(upper) || "TTS".equals(upper)) return "tts";
+        if ("VIDEO".equals(upper)) return "t2v";
+        if ("SCRIPT".equals(upper) || "TEXT".equals(upper) || "LLM".equals(upper)) return "script";
+        return "t2i";
+    }
+
+    private String normalizeServiceType(String rawType, String fallback) {
+        String clean = trimOrNull(rawType);
+        if (clean == null) {
+            return fallback != null ? fallback.trim().toUpperCase(Locale.ROOT) : "IMAGE";
+        }
+        String upper = clean.toUpperCase(Locale.ROOT);
+        if ("TEXT".equals(upper) || "CHAT".equals(upper) || "LLM".equals(upper)) return "SCRIPT";
+        if ("AUDIO".equals(upper) || "SPEECH".equals(upper) || "TTS".equals(upper)) return "VOICE";
+        return upper;
+    }
+
+    private String deriveProvider(String modelId, String itemProvider, String defaultProvider) {
+        String cleanProvider = trimOrNull(itemProvider);
+        if (cleanProvider != null) {
+            return cleanProvider;
+        }
+        int slashIdx = modelId.indexOf('/');
+        if (slashIdx > 0 && slashIdx <= 35) {
+            return modelId.substring(0, slashIdx).trim();
+        }
+        return trimOrDefault(defaultProvider, "jencastudio");
+    }
+
+    private String serializeCaps(JsonNode caps, String fallback) {
+        if (caps == null || caps.isNull()) {
+            return fallback != null && !fallback.isBlank() ? fallback : "{}";
+        }
+        if (caps.isTextual()) {
+            String text = caps.asText().trim();
+            return text.isBlank() ? "{}" : text;
+        }
+        try {
+            return objectMapper.writeValueAsString(caps);
+        } catch (Exception ex) {
+            return "{}";
+        }
+    }
+
+    private List<String> extractModesFromJsonNode(JsonNode caps) {
+        if (caps == null || caps.isNull()) {
+            return Collections.emptyList();
+        }
+        if (caps.isTextual()) {
+            return extractModesFromCapsString(caps.asText());
+        }
+        if (caps.isObject() && caps.has("modes") && caps.get("modes").isArray()) {
+            List<String> modes = new ArrayList<>();
+            for (JsonNode m : caps.get("modes")) {
+                if (m != null && !m.asText("").isBlank()) {
+                    modes.add(m.asText().trim().toLowerCase(Locale.ROOT));
+                }
+            }
+            return modes;
+        }
+        return Collections.emptyList();
+    }
+
+    private List<String> extractModesFromCapsString(String capsJson) {
+        if (capsJson == null || capsJson.isBlank()) {
+            return Collections.emptyList();
+        }
+        try {
+            JsonNode node = objectMapper.readTree(capsJson);
+            if (node != null && node.isObject() && node.has("modes") && node.get("modes").isArray()) {
+                List<String> modes = new ArrayList<>();
+                for (JsonNode m : node.get("modes")) {
+                    if (m != null && !m.asText("").isBlank()) {
+                        modes.add(m.asText().trim().toLowerCase(Locale.ROOT));
+                    }
+                }
+                return modes;
+            }
+        } catch (Exception ignored) {
+        }
+        return Collections.emptyList();
+    }
+
+    private boolean parseFlexibleBoolean(Object value, boolean defaultValue) {
+        if (value == null) return defaultValue;
+        if (value instanceof Boolean b) return b;
+        if (value instanceof Number n) return n.intValue() != 0;
+        String s = value.toString().trim();
+        if (s.isEmpty()) return defaultValue;
+        return "1".equals(s) || "true".equalsIgnoreCase(s) || "yes".equalsIgnoreCase(s);
+    }
+
+    private String trimOrNull(String val) {
+        if (val == null) return null;
+        String trimmed = val.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private String trimOrDefault(String val, String fallback) {
+        String trimmed = trimOrNull(val);
+        return trimmed != null ? trimmed : fallback;
+    }
+
+    private String truncate(String val, int maxLength) {
+        if (val == null) return "";
+        return val.length() <= maxLength ? val : val.substring(0, maxLength);
+    }
+
+    private String truncateNullable(String val, int maxLength) {
+        if (val == null) return null;
+        return val.length() <= maxLength ? val : val.substring(0, maxLength);
+    }
+
+    @Override
+    @Transactional
+    public AdminBulkCreateDispatchGroupsResponse bulkCreateDispatchGroups(AdminBulkCreateDispatchGroupsRequest request) {
+        if (request.getClusters() == null || request.getClusters().isEmpty()) {
+            throw new IllegalArgumentException("Danh sách cụm điều phối cần tạo không được để trống");
+        }
+
+        boolean skipExisting = !Boolean.FALSE.equals(request.getSkipExisting());
+        String defaultStrategy = truncate(trimOrDefault(request.getStrategy(), "PRIORITY_FAILOVER").toUpperCase(Locale.ROOT), 30);
+        String failoverCodes = truncate(trimOrDefault(request.getFailoverStatusCodes(), "429,500,502,503,504"), 100);
+        int maxRetries = request.getMaxRetriesPerUpstream() != null && request.getMaxRetriesPerUpstream() > 0
+                ? request.getMaxRetriesPerUpstream()
+                : 1;
+        int timeoutMs = request.getTimeoutMs() != null && request.getTimeoutMs() >= 1000
+                ? request.getTimeoutMs()
+                : 30000;
+
+        Set<String> existingCodesLower = dispatchGroupRepository.findAll().stream()
+                .map(AiDispatchGroup::getGroupCode)
+                .filter(Objects::nonNull)
+                .map(c -> c.trim().toLowerCase(Locale.ROOT))
+                .collect(Collectors.toCollection(HashSet::new));
+
+        AdminBulkCreateDispatchGroupsRequest.InitialNodeTemplate nodeTpl = request.getInitialNode();
+        boolean hasInitialNode = nodeTpl != null && trimOrNull(nodeTpl.getEndpointUrl()) != null;
+
+        int clustersCreated = 0;
+        int clustersSkipped = 0;
+        int nodesCreated = 0;
+        List<String> createdGroupCodes = new ArrayList<>();
+        List<String> skippedGroupCodes = new ArrayList<>();
+        List<AiDispatchGroup> createdGroups = new ArrayList<>();
+
+        for (AdminBulkCreateDispatchGroupsRequest.ClusterItem item : request.getClusters()) {
+            if (item == null) continue;
+            String rawName = trimOrNull(item.getName());
+            String rawCode = trimOrNull(item.getGroupCode());
+            if (rawName == null && rawCode == null) continue;
+
+            String finalName = truncate(rawName != null ? rawName : rawCode, 150);
+            String finalCode = rawCode != null
+                    ? truncate(rawCode, 100)
+                    : generateClusterCode(finalName, existingCodesLower);
+
+            String lowerCode = finalCode.toLowerCase(Locale.ROOT);
+            if (existingCodesLower.contains(lowerCode)) {
+                if (!skipExisting) {
+                    throw new IllegalArgumentException("Mã cụm điều phối đã tồn tại: " + finalCode);
+                }
+                clustersSkipped++;
+                skippedGroupCodes.add(finalCode);
+                continue;
+            }
+            existingCodesLower.add(lowerCode);
+
+            String itemStrategy = trimOrNull(item.getStrategy()) != null
+                    ? truncate(item.getStrategy().trim().toUpperCase(Locale.ROOT), 30)
+                    : defaultStrategy;
+
+            AiDispatchGroup group = AiDispatchGroup.builder()
+                    .groupCode(finalCode)
+                    .name(finalName)
+                    .strategy(itemStrategy)
+                    .failoverStatusCodes(failoverCodes)
+                    .maxRetriesPerUpstream(maxRetries)
+                    .timeoutMs(timeoutMs)
+                    .upstreamEndpoints(new ArrayList<>())
+                    .build();
+
+            AiDispatchGroup savedGroup = dispatchGroupRepository.save(group);
+            clustersCreated++;
+            createdGroupCodes.add(finalCode);
+
+            if (hasInitialNode) {
+                AiUpstreamEndpoint endpoint = buildEndpointForGroup(
+                        savedGroup,
+                        nodeTpl.getName(),
+                        nodeTpl.getPriority(),
+                        nodeTpl.getWeight(),
+                        nodeTpl.getEndpointUrl(),
+                        nodeTpl.getPollingUrlTemplate(),
+                        nodeTpl.getHttpMethod(),
+                        nodeTpl.getHeadersTemplate(),
+                        nodeTpl.getApiKey(),
+                        nodeTpl.getRequestBodyTemplate(),
+                        nodeTpl.getResponseMapping(),
+                        nodeTpl.getPollResponseMapping(),
+                        nodeTpl.getIsActive()
+                );
+
+                AiUpstreamEndpoint savedEndpoint = upstreamEndpointRepository.save(endpoint);
+                if (savedGroup.getUpstreamEndpoints() == null) {
+                    savedGroup.setUpstreamEndpoints(new ArrayList<>());
+                }
+                savedGroup.getUpstreamEndpoints().add(savedEndpoint);
+                nodesCreated++;
+            }
+
+            createdGroups.add(savedGroup);
+        }
+
+        return AdminBulkCreateDispatchGroupsResponse.builder()
+                .clustersCreated(clustersCreated)
+                .clustersSkipped(clustersSkipped)
+                .nodesCreated(nodesCreated)
+                .createdGroupCodes(createdGroupCodes)
+                .skippedGroupCodes(skippedGroupCodes)
+                .groups(createdGroups)
+                .build();
+    }
+
+    @Override
+    @Transactional
+    public AdminBulkUpdateModelsResponse bulkUpdateModels(AdminBulkUpdateModelsRequest request) {
+        if (request.getModelIds() == null || request.getModelIds().isEmpty()) {
+            throw new IllegalArgumentException("Danh sách modelIds không được để trống");
+        }
+
+        boolean clearCluster = Boolean.TRUE.equals(request.getClearDispatchGroup());
+        AiDispatchGroup targetGroup = null;
+        if (!clearCluster && request.getDispatchGroupId() != null) {
+            targetGroup = dispatchGroupRepository.findById(request.getDispatchGroupId())
+                    .orElseThrow(() -> new ResourceNotFoundException("AiDispatchGroup", "id", request.getDispatchGroupId()));
+        }
+
+        Set<String> uniqueIds = new LinkedHashSet<>();
+        for (String id : request.getModelIds()) {
+            if (id != null && !id.isBlank()) {
+                uniqueIds.add(id.trim());
+            }
+        }
+        if (uniqueIds.isEmpty()) {
+            throw new IllegalArgumentException("Không có Model ID hợp lệ để cập nhật");
+        }
+
+        Map<String, AiModel> foundModels = new LinkedHashMap<>();
+        for (AiModel model : aiModelRepository.findAllById(uniqueIds)) {
+            foundModels.put(model.getId(), model);
+        }
+
+        Map<String, List<AiCapability>> capsByModel = new LinkedHashMap<>();
+        if (clearCluster || targetGroup != null) {
+            for (AiCapability cap : capabilityRepository.findAll()) {
+                if (cap.getModel() == null) continue;
+                capsByModel.computeIfAbsent(cap.getModel().getId(), k -> new ArrayList<>()).add(cap);
+            }
+        }
+
+        String newProvider = trimOrNull(request.getProvider());
+        String newServiceType = trimOrNull(request.getServiceType());
+        boolean clearAvatar = Boolean.TRUE.equals(request.getClearAvatarUrl());
+        String newAvatarUrl = trimOrNull(request.getAvatarUrl());
+
+        List<String> notFoundIds = new ArrayList<>();
+        List<AiModel> modelsToSave = new ArrayList<>();
+        List<AiCapability> capsToSave = new ArrayList<>();
+        List<AiCapability> capsToDelete = new ArrayList<>();
+
+        for (String modelId : uniqueIds) {
+            AiModel model = foundModels.get(modelId);
+            if (model == null) {
+                notFoundIds.add(modelId);
+                continue;
+            }
+
+            if (newProvider != null) {
+                model.setProvider(truncate(newProvider, 50));
+            }
+            if (newServiceType != null) {
+                model.setServiceType(truncate(normalizeServiceType(newServiceType, model.getServiceType()), 20));
+            }
+            if (clearAvatar) {
+                model.setAvatarUrl(null);
+            } else if (newAvatarUrl != null) {
+                model.setAvatarUrl(truncateNullable(newAvatarUrl, 500));
+            }
+            if (request.getIsActive() != null) {
+                model.setIsActive(request.getIsActive());
+            }
+            if (request.getIsMaintenance() != null) {
+                model.setIsMaintenance(request.getIsMaintenance());
+            }
+            modelsToSave.add(model);
+
+            List<AiCapability> existingCaps = capsByModel.getOrDefault(model.getId(), Collections.emptyList());
+            if (clearCluster) {
+                capsToDelete.addAll(existingCaps);
+            } else if (targetGroup != null) {
+                if (existingCaps.isEmpty()) {
+                    List<String> modes = extractModesFromCapsString(model.getCapabilities());
+                    Set<String> codesToCreate = new LinkedHashSet<>(modes);
+                    if (codesToCreate.isEmpty()) {
+                        codesToCreate.add(defaultCapabilityForService(model.getServiceType()));
+                    }
+                    for (String capCode : codesToCreate) {
+                        String cleanCap = truncate(capCode.trim().toLowerCase(Locale.ROOT), 30);
+                        capsToSave.add(AiCapability.builder()
+                                .model(model)
+                                .capabilityCode(cleanCap)
+                                .name(truncate(model.getName() + " (" + cleanCap.toUpperCase(Locale.ROOT) + ")", 150))
+                                .dispatchGroup(targetGroup)
+                                .isActive(true)
+                                .build());
+                    }
+                } else {
+                    for (AiCapability cap : existingCaps) {
+                        cap.setDispatchGroup(targetGroup);
+                        cap.setIsActive(true);
+                        capsToSave.add(cap);
+                    }
+                }
+            }
+        }
+
+        if (!modelsToSave.isEmpty()) {
+            aiModelRepository.saveAll(modelsToSave);
+        }
+        if (!capsToDelete.isEmpty()) {
+            capabilityRepository.deleteAll(capsToDelete);
+        }
+        if (!capsToSave.isEmpty()) {
+            capabilityRepository.saveAll(capsToSave);
+        }
+
+        return AdminBulkUpdateModelsResponse.builder()
+                .modelsUpdated(modelsToSave.size())
+                .modelsNotFound(notFoundIds.size())
+                .capabilitiesUpdated(clearCluster ? capsToDelete.size() : capsToSave.size())
+                .notFoundIds(notFoundIds)
+                .build();
+    }
+
+    @Override
+    @Transactional
+    public AdminBulkDeleteDispatchGroupsResponse bulkDeleteDispatchGroups(AdminBulkDeleteDispatchGroupsRequest request) {
+        if (request.getDispatchGroupIds() == null || request.getDispatchGroupIds().isEmpty()) {
+            throw new IllegalArgumentException("Danh sách cụm cần xóa không được để trống");
+        }
+
+        Set<Long> requestedIds = new LinkedHashSet<>();
+        for (Long id : request.getDispatchGroupIds()) {
+            if (id != null) requestedIds.add(id);
+        }
+
+        Map<Long, AiDispatchGroup> foundById = dispatchGroupRepository.findAllById(requestedIds).stream()
+                .collect(Collectors.toMap(AiDispatchGroup::getId, g -> g, (a, b) -> a, LinkedHashMap::new));
+
+        List<Long> notFoundIds = new ArrayList<>();
+        for (Long id : requestedIds) {
+            if (!foundById.containsKey(id)) {
+                notFoundIds.add(id);
+            }
+        }
+
+        if (foundById.isEmpty()) {
+            return AdminBulkDeleteDispatchGroupsResponse.builder()
+                    .clustersDeleted(0)
+                    .nodesDeleted(0)
+                    .capabilitiesUnbound(0)
+                    .notFoundIds(notFoundIds)
+                    .build();
+        }
+
+        Set<Long> foundIds = foundById.keySet();
+        List<AiCapability> linkedCaps = capabilityRepository.findAll().stream()
+                .filter(c -> c.getDispatchGroup() != null && foundIds.contains(c.getDispatchGroup().getId()))
+                .toList();
+        if (!linkedCaps.isEmpty()) {
+            capabilityRepository.deleteAll(linkedCaps);
+            capabilityRepository.flush();
+        }
+
+        List<AiUpstreamEndpoint> linkedEndpoints = upstreamEndpointRepository.findAll().stream()
+                .filter(ep -> ep.getDispatchGroup() != null && foundIds.contains(ep.getDispatchGroup().getId()))
+                .toList();
+        int nodesDeleted = linkedEndpoints.size();
+        if (!linkedEndpoints.isEmpty()) {
+            for (AiDispatchGroup group : foundById.values()) {
+                if (group.getUpstreamEndpoints() != null) {
+                    group.getUpstreamEndpoints().clear();
+                }
+            }
+            upstreamEndpointRepository.deleteAll(linkedEndpoints);
+            upstreamEndpointRepository.flush();
+        }
+
+        dispatchGroupRepository.deleteAll(foundById.values());
+        dispatchGroupRepository.flush();
+
+        return AdminBulkDeleteDispatchGroupsResponse.builder()
+                .clustersDeleted(foundById.size())
+                .nodesDeleted(nodesDeleted)
+                .capabilitiesUnbound(linkedCaps.size())
+                .notFoundIds(notFoundIds)
+                .build();
+    }
+
+    @Override
+    @Transactional
+    public AdminBulkUpstreamEndpointsResponse bulkCreateUpstreamEndpoints(AdminBulkCreateUpstreamEndpointsRequest request) {
+        if (request.getDispatchGroupIds() == null || request.getDispatchGroupIds().isEmpty()) {
+            throw new IllegalArgumentException("Vui lòng chọn ít nhất 1 cụm điều phối");
+        }
+        if (trimOrNull(request.getEndpointUrl()) == null) {
+            throw new IllegalArgumentException("Endpoint URL không được để trống");
+        }
+
+        Set<Long> requestedGroupIds = new LinkedHashSet<>();
+        for (Long id : request.getDispatchGroupIds()) {
+            if (id != null) requestedGroupIds.add(id);
+        }
+
+        Map<Long, AiDispatchGroup> groupsById = dispatchGroupRepository.findAllById(requestedGroupIds).stream()
+                .collect(Collectors.toMap(AiDispatchGroup::getId, g -> g, (a, b) -> a, LinkedHashMap::new));
+
+        List<Long> notFoundIds = new ArrayList<>();
+        List<AiUpstreamEndpoint> toSave = new ArrayList<>();
+
+        for (Long groupId : requestedGroupIds) {
+            AiDispatchGroup group = groupsById.get(groupId);
+            if (group == null) {
+                notFoundIds.add(groupId);
+                continue;
+            }
+            AiUpstreamEndpoint ep = buildEndpointForGroup(
+                    group,
+                    request.getName(),
+                    request.getPriority(),
+                    request.getWeight(),
+                    request.getEndpointUrl(),
+                    request.getPollingUrlTemplate(),
+                    request.getHttpMethod(),
+                    request.getHeadersTemplate(),
+                    request.getApiKey(),
+                    request.getRequestBodyTemplate(),
+                    request.getResponseMapping(),
+                    request.getPollResponseMapping(),
+                    request.getIsActive()
+            );
+            toSave.add(ep);
+        }
+
+        if (!toSave.isEmpty()) {
+            List<AiUpstreamEndpoint> saved = upstreamEndpointRepository.saveAll(toSave);
+            for (AiUpstreamEndpoint ep : saved) {
+                AiDispatchGroup parent = ep.getDispatchGroup();
+                if (parent != null) {
+                    if (parent.getUpstreamEndpoints() == null) {
+                        parent.setUpstreamEndpoints(new ArrayList<>());
+                    }
+                    parent.getUpstreamEndpoints().add(ep);
+                }
+            }
+        }
+
+        return AdminBulkUpstreamEndpointsResponse.builder()
+                .nodesCreated(toSave.size())
+                .notFoundCount(notFoundIds.size())
+                .notFoundIds(notFoundIds)
+                .build();
+    }
+
+    @Override
+    @Transactional
+    public AdminBulkUpstreamEndpointsResponse bulkUpdateUpstreamEndpoints(AdminBulkUpdateUpstreamEndpointsRequest request) {
+        List<Long> notFoundIds = new ArrayList<>();
+        Map<Long, AiUpstreamEndpoint> targets = resolveTargetEndpoints(
+                request.getEndpointIds(),
+                request.getDispatchGroupIds(),
+                notFoundIds
+        );
+
+        String newEndpointUrl = trimOrNull(request.getEndpointUrl());
+        boolean clearPolling = Boolean.TRUE.equals(request.getClearPollingUrl());
+        String newPollingUrl = trimOrNull(request.getPollingUrlTemplate());
+        String newName = trimOrNull(request.getName());
+        String newMethod = trimOrNull(request.getHttpMethod());
+        String newHeaders = trimOrNull(request.getHeadersTemplate());
+        boolean clearApiKey = Boolean.TRUE.equals(request.getClearApiKey());
+        String newApiKey = trimOrNull(request.getApiKey());
+        String newBody = trimOrNull(request.getRequestBodyTemplate());
+        String newResponseMap = trimOrNull(request.getResponseMapping());
+        String newPollMap = trimOrNull(request.getPollResponseMapping());
+        boolean resetHealth = Boolean.TRUE.equals(request.getResetHealth());
+
+        List<AiUpstreamEndpoint> toSave = new ArrayList<>();
+        for (AiUpstreamEndpoint ep : targets.values()) {
+            AiDispatchGroup parent = ep.getDispatchGroup();
+            String clusterName = parent != null ? parent.getName() : "";
+            String clusterCode = parent != null ? parent.getGroupCode() : "";
+
+            if (newName != null) {
+                ep.setName(truncate(replaceClusterPlaceholders(newName, clusterName, clusterCode), 150));
+            }
+            if (request.getPriority() != null) {
+                ep.setPriority(request.getPriority());
+            }
+            if (request.getWeight() != null) {
+                ep.setWeight(request.getWeight());
+            }
+            if (newEndpointUrl != null) {
+                String resolvedUrl = replaceClusterPlaceholders(newEndpointUrl, clusterName, clusterCode);
+                validateHttpUrl(resolvedUrl, "Endpoint URL không hợp lệ");
+                ep.setEndpointUrl(truncate(resolvedUrl.trim(), 500));
+            }
+            if (clearPolling) {
+                ep.setPollingUrlTemplate(null);
+            } else if (newPollingUrl != null) {
+                String resolvedPoll = replaceClusterPlaceholders(newPollingUrl, clusterName, clusterCode);
+                validateHttpUrl(resolvedPoll, "Polling URL template không hợp lệ");
+                ep.setPollingUrlTemplate(truncate(resolvedPoll.trim(), 500));
+            }
+            if (newMethod != null) {
+                ep.setHttpMethod(truncate(newMethod.toUpperCase(Locale.ROOT), 10));
+            }
+            if (newHeaders != null) {
+                ep.setHeadersTemplate(newHeaders);
+            }
+            if (clearApiKey) {
+                ep.setApiKeyEncrypted(null);
+            } else if (newApiKey != null) {
+                ep.setApiKeyEncrypted(truncate(newApiKey, 500));
+            }
+            if (newBody != null) {
+                ep.setRequestBodyTemplate(replaceClusterPlaceholders(newBody, clusterName, clusterCode));
+            }
+            if (newResponseMap != null) {
+                ep.setResponseMapping(newResponseMap);
+            }
+            if (newPollMap != null) {
+                ep.setPollResponseMapping(newPollMap);
+            }
+            if (request.getIsActive() != null) {
+                ep.setIsActive(request.getIsActive());
+            }
+            if (resetHealth) {
+                ep.setHealthStatus("HEALTHY");
+                ep.setConsecutiveFailures(0);
+                ep.setLastFailedAt(null);
+                ep.setLastErrorMessage(null);
+            }
+            toSave.add(ep);
+        }
+
+        if (!toSave.isEmpty()) {
+            upstreamEndpointRepository.saveAll(toSave);
+        }
+
+        return AdminBulkUpstreamEndpointsResponse.builder()
+                .nodesUpdated(toSave.size())
+                .notFoundCount(notFoundIds.size())
+                .notFoundIds(notFoundIds)
+                .build();
+    }
+
+    @Override
+    @Transactional
+    public AdminBulkUpstreamEndpointsResponse bulkDeleteUpstreamEndpoints(AdminBulkDeleteUpstreamEndpointsRequest request) {
+        List<Long> notFoundIds = new ArrayList<>();
+        Map<Long, AiUpstreamEndpoint> targets = resolveTargetEndpoints(
+                request.getEndpointIds(),
+                request.getDispatchGroupIds(),
+                notFoundIds
+        );
+
+        int deletedCount = targets.size();
+        if (!targets.isEmpty()) {
+            Set<Long> targetIds = targets.keySet();
+            for (AiUpstreamEndpoint ep : targets.values()) {
+                AiDispatchGroup parent = ep.getDispatchGroup();
+                if (parent != null && parent.getUpstreamEndpoints() != null) {
+                    parent.getUpstreamEndpoints().removeIf(item -> targetIds.contains(item.getId()));
+                }
+            }
+            upstreamEndpointRepository.deleteAll(targets.values());
+            upstreamEndpointRepository.flush();
+        }
+
+        return AdminBulkUpstreamEndpointsResponse.builder()
+                .nodesDeleted(deletedCount)
+                .notFoundCount(notFoundIds.size())
+                .notFoundIds(notFoundIds)
+                .build();
+    }
+
+    private Map<Long, AiUpstreamEndpoint> resolveTargetEndpoints(
+            List<Long> endpointIds,
+            List<Long> dispatchGroupIds,
+            List<Long> notFoundIds
+    ) {
+        boolean hasEndpoints = endpointIds != null && endpointIds.stream().anyMatch(Objects::nonNull);
+        boolean hasGroups = dispatchGroupIds != null && dispatchGroupIds.stream().anyMatch(Objects::nonNull);
+        if (!hasEndpoints && !hasGroups) {
+            throw new IllegalArgumentException("Vui lòng chọn ít nhất 1 Upstream Node hoặc Cụm Điều Phối");
+        }
+
+        Map<Long, AiUpstreamEndpoint> targets = new LinkedHashMap<>();
+        if (hasEndpoints) {
+            Set<Long> reqEpIds = endpointIds.stream().filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
+            Map<Long, AiUpstreamEndpoint> foundEps = upstreamEndpointRepository.findAllById(reqEpIds).stream()
+                    .collect(Collectors.toMap(AiUpstreamEndpoint::getId, ep -> ep, (a, b) -> a, LinkedHashMap::new));
+            for (Long id : reqEpIds) {
+                AiUpstreamEndpoint ep = foundEps.get(id);
+                if (ep == null) {
+                    notFoundIds.add(id);
+                } else {
+                    targets.put(ep.getId(), ep);
+                }
+            }
+        }
+
+        if (hasGroups) {
+            Set<Long> reqGroupIds = dispatchGroupIds.stream().filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
+            for (AiUpstreamEndpoint ep : upstreamEndpointRepository.findAll()) {
+                if (ep.getDispatchGroup() != null && reqGroupIds.contains(ep.getDispatchGroup().getId())) {
+                    targets.putIfAbsent(ep.getId(), ep);
+                }
+            }
+        }
+        return targets;
+    }
+
+    private AiUpstreamEndpoint buildEndpointForGroup(
+            AiDispatchGroup group,
+            String rawName,
+            Integer priority,
+            Integer weight,
+            String rawEndpointUrl,
+            String rawPollingUrl,
+            String httpMethod,
+            String headersTemplate,
+            String apiKey,
+            String rawBodyTemplate,
+            String responseMapping,
+            String pollResponseMapping,
+            Boolean isActive
+    ) {
+        String clusterName = group.getName();
+        String clusterCode = group.getGroupCode();
+
+        String resolvedEndpointUrl = replaceClusterPlaceholders(rawEndpointUrl, clusterName, clusterCode);
+        validateHttpUrl(resolvedEndpointUrl, "Endpoint URL không hợp lệ");
+
+        String resolvedPollingUrl = replaceClusterPlaceholders(rawPollingUrl, clusterName, clusterCode);
+        if (resolvedPollingUrl != null && !resolvedPollingUrl.isBlank()) {
+            validateHttpUrl(resolvedPollingUrl, "Polling URL template không hợp lệ");
+        }
+
+        String defaultNodeName = "Node 1 - " + clusterName;
+        String resolvedNodeName = replaceClusterPlaceholders(rawName, clusterName, clusterCode);
+        String finalNodeName = truncate(trimOrDefault(resolvedNodeName, defaultNodeName), 150);
+
+        String resolvedBodyTemplate = replaceClusterPlaceholders(rawBodyTemplate, clusterName, clusterCode);
+
+        return AiUpstreamEndpoint.builder()
+                .dispatchGroup(group)
+                .name(finalNodeName)
+                .priority(priority != null ? priority : 1)
+                .weight(weight != null ? weight : 100)
+                .endpointUrl(truncate(resolvedEndpointUrl.trim(), 500))
+                .pollingUrlTemplate(truncateNullable(trimOrNull(resolvedPollingUrl), 500))
+                .httpMethod(truncate(trimOrDefault(httpMethod, "POST").toUpperCase(Locale.ROOT), 10))
+                .headersTemplate(trimOrDefault(headersTemplate, "{}"))
+                .apiKeyEncrypted(truncateNullable(trimOrNull(apiKey), 500))
+                .requestBodyTemplate(trimOrDefault(resolvedBodyTemplate, "{}"))
+                .responseMapping(trimOrDefault(responseMapping, "{}"))
+                .pollResponseMapping(trimOrDefault(pollResponseMapping, "{}"))
+                .isActive(isActive != null ? isActive : true)
+                .healthStatus("HEALTHY")
+                .build();
+    }
+
+    private String generateClusterCode(String name, Set<String> takenLowerCodes) {
+        String cleanName = name != null ? name.replace('đ', 'd').replace('Đ', 'D') : "cluster";
+        String normalized = Normalizer.normalize(cleanName, Normalizer.Form.NFD)
+                .replaceAll("\\p{InCombiningDiacriticalMarks}+", "")
+                .toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", "-")
+                .replaceAll("^-+|-+$", "");
+        if (normalized.isBlank()) {
+            normalized = "cluster";
+        }
+        String base = normalized.startsWith("dg-") ? normalized : "dg-" + normalized;
+        base = truncate(base, 90);
+        String candidate = base;
+        int suffix = 2;
+        while (takenLowerCodes.contains(candidate.toLowerCase(Locale.ROOT))) {
+            candidate = truncate(base, 88) + "-" + suffix++;
+        }
+        return candidate;
+    }
+
+    private String replaceClusterPlaceholders(String template, String clusterName, String clusterCode) {
+        if (template == null) return null;
+        return template
+                .replace("{{CLUSTER_NAME}}", clusterName != null ? clusterName : "")
+                .replace("{{CLUSTER_CODE}}", clusterCode != null ? clusterCode : "");
+    }
+
+    private void validateHttpUrl(String rawUrl, String errorMessage) {
+        try {
+            String forParsing = rawUrl.trim().replaceAll("\\{\\{?[A-Za-z0-9_.-]+\\}?\\}", "placeholder");
+            URI uri = URI.create(forParsing);
+            String scheme = uri.getScheme();
+            if (scheme == null
+                    || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))
+                    || uri.getHost() == null
+                    || uri.getHost().isBlank()) {
+                throw new IllegalArgumentException(errorMessage);
+            }
+        } catch (IllegalArgumentException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new IllegalArgumentException(errorMessage + ": " + ex.getMessage());
+        }
     }
 }

@@ -17,6 +17,7 @@ public class AdminModelResponse {
     private String provider;
     private String serviceType;
     private String capabilities;
+    private String avatarUrl;
     private Boolean isActive;
     private Boolean isMaintenance;
     private Integer displayOrder;

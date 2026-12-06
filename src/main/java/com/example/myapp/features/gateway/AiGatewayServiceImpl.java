@@ -9,6 +9,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
+import java.net.URI;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -98,9 +99,7 @@ public class AiGatewayServiceImpl implements AiGatewayService {
     public UpstreamExecutionResult dispatchWithFallback(String modelId, String capabilityCode, Map<String, Object> params) {
         log.info("Dispatching task for model '{}' with capability '{}'", modelId, capabilityCode);
 
-        AiCapability capability = aiCapabilityRepository
-                .findByModelIdAndCapabilityCodeAndIsActiveTrue(modelId, capabilityCode)
-                .orElse(null);
+        AiCapability capability = resolveActiveCapability(modelId, capabilityCode);
 
         if (capability == null || capability.getDispatchGroup() == null) {
             log.warn("No dispatch group mapped for model '{}' & capability '{}', using mock fallback worker", modelId, capabilityCode);
@@ -151,11 +150,19 @@ public class AiGatewayServiceImpl implements AiGatewayService {
                 JsonNode respRoot = upstreamHttpUtil.executeCall(upstream, params);
                 String workerTaskId = upstreamHttpUtil.resolveMapping(upstream, respRoot, "job_id");
                 String status = upstreamHttpUtil.resolveMapping(upstream, respRoot, "status");
-                String outputUrl = upstreamHttpUtil.resolveMapping(upstream, respRoot, "output_url");
+                String outputUrl = normalizeOutputUrl(
+                        upstreamHttpUtil.resolveMapping(upstream, respRoot, "output_url"),
+                        interpolatedUrl
+                );
 
-                boolean completedNow = status != null
+                boolean hasOutput = outputUrl != null && !outputUrl.isBlank();
+                boolean explicitCompleted = status != null
                         && (status.equalsIgnoreCase("COMPLETED") || status.equalsIgnoreCase("SUCCEEDED")
                             || status.equalsIgnoreCase("SUCCESS") || status.equalsIgnoreCase("DONE"));
+                boolean hasPollingUrl = upstream.getPollingUrlTemplate() != null && !upstream.getPollingUrlTemplate().isBlank();
+                boolean synchronousDirectOutput = hasOutput
+                        && (!hasPollingUrl || workerTaskId == null || workerTaskId.isBlank());
+                boolean completedNow = explicitCompleted || synchronousDirectOutput;
 
                 // Upstream execution success
                 upstream.setConsecutiveFailures(0);
@@ -172,10 +179,10 @@ public class AiGatewayServiceImpl implements AiGatewayService {
                         .upstreamEndpointId(upstream.getId())
                         .pollingUrlTemplate(upstream.getPollingUrlTemplate())
                         .responseMapping(upstream.getResponseMapping())
-                        .status(status)
+                        .status(completedNow && status == null ? "COMPLETED" : status)
                         .asynchronous(!completedNow);
 
-                if (completedNow && outputUrl != null && !outputUrl.isBlank()) {
+                if (completedNow && hasOutput) {
                     b.outputUrl(outputUrl).progress(100);
                 }
                 return b.build();
@@ -199,6 +206,39 @@ public class AiGatewayServiceImpl implements AiGatewayService {
                 .errorMessage("All " + attempts + " upstreams in fallback chain failed: " + String.join("; ", errors))
                 .attemptsCount(attempts)
                 .build();
+    }
+
+    private AiCapability resolveActiveCapability(String modelId, String capabilityCode) {
+        if (capabilityCode != null && !capabilityCode.isBlank()) {
+            Optional<AiCapability> exact = aiCapabilityRepository
+                    .findByModelIdAndCapabilityCodeAndIsActiveTrue(modelId, capabilityCode.trim());
+            if (exact.isPresent()) {
+                return exact.get();
+            }
+            Optional<AiCapability> lower = aiCapabilityRepository
+                    .findByModelIdAndCapabilityCodeAndIsActiveTrue(modelId, capabilityCode.trim().toLowerCase(Locale.ROOT));
+            if (lower.isPresent()) {
+                return lower.get();
+            }
+        }
+        return aiCapabilityRepository.findByModelIdAndIsActiveTrue(modelId).stream()
+                .filter(c -> c.getDispatchGroup() != null)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private String normalizeOutputUrl(String outputUrl, String endpointUrl) {
+        if (outputUrl == null || outputUrl.isBlank()
+                || outputUrl.startsWith("http://") || outputUrl.startsWith("https://")) {
+            return outputUrl;
+        }
+        try {
+            URI base = URI.create(endpointUrl);
+            String path = outputUrl.startsWith("/") ? outputUrl : "/" + outputUrl;
+            return new URI(base.getScheme(), base.getAuthority(), path, null, null).toString();
+        } catch (Exception ex) {
+            return outputUrl;
+        }
     }
 
     private String interpolate(String template, Map<String, Object> params) {
@@ -231,6 +271,7 @@ public class AiGatewayServiceImpl implements AiGatewayService {
                 .provider(model.getProvider())
                 .serviceType(model.getServiceType())
                 .capabilities(model.getCapabilities())
+                .avatarUrl(model.getAvatarUrl())
                 .isMaintenance(model.getIsMaintenance())
                 .capabilitiesList(capDtos)
                 .build();

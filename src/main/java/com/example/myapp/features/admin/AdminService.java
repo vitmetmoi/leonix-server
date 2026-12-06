@@ -34,4 +34,22 @@ public interface AdminService {
     AiModelPricing savePricing(AdminPricingRequest request);
     AiModelPricing updatePricing(Long id, BigDecimal sellPrice, BigDecimal costPrice);
     void deletePricing(Long id);
+
+    com.example.myapp.features.admin.dto.AdminUpstreamFetchResponse fetchUpstreamModels(
+            com.example.myapp.features.admin.dto.AdminUpstreamFetchRequest request);
+
+    com.example.myapp.features.admin.dto.AdminBulkSyncModelsResponse bulkSyncModels(
+            com.example.myapp.features.admin.dto.AdminBulkSyncModelsRequest request);
+
+    AdminBulkCreateDispatchGroupsResponse bulkCreateDispatchGroups(AdminBulkCreateDispatchGroupsRequest request);
+
+    AdminBulkDeleteDispatchGroupsResponse bulkDeleteDispatchGroups(AdminBulkDeleteDispatchGroupsRequest request);
+
+    AdminBulkUpstreamEndpointsResponse bulkCreateUpstreamEndpoints(AdminBulkCreateUpstreamEndpointsRequest request);
+
+    AdminBulkUpstreamEndpointsResponse bulkUpdateUpstreamEndpoints(AdminBulkUpdateUpstreamEndpointsRequest request);
+
+    AdminBulkUpstreamEndpointsResponse bulkDeleteUpstreamEndpoints(AdminBulkDeleteUpstreamEndpointsRequest request);
+
+    AdminBulkUpdateModelsResponse bulkUpdateModels(AdminBulkUpdateModelsRequest request);
 }

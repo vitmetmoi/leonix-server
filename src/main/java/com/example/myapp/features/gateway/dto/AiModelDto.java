@@ -17,6 +17,7 @@ public class AiModelDto {
     private String provider;
     private String serviceType;
     private String capabilities;
+    private String avatarUrl;
     private Boolean isMaintenance;
     private List<AiCapabilityDto> capabilitiesList;
 }

@@ -12,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
 
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -35,7 +36,7 @@ public class UpstreamHttpUtil {
     public JsonNode executeCall(AiUpstreamEndpoint endpoint, Map<String, Object> params) {
         String url = resolveTemplate(endpoint.getEndpointUrl(), params);
         HttpHeaders headers = buildHeaders(endpoint, params);
-        String body = "GET".equalsIgnoreCase(endpoint.getHttpMethod()) ? null : resolveTemplate(endpoint.getRequestBodyTemplate(), params);
+        String body = "GET".equalsIgnoreCase(endpoint.getHttpMethod()) ? null : resolveBodyTemplate(endpoint.getRequestBodyTemplate(), params);
 
         HttpEntity<String> entity = new HttpEntity<>(body, headers);
         HttpMethod method = HttpMethod.valueOf(endpoint.getHttpMethod() != null ? endpoint.getHttpMethod().toUpperCase() : "POST");
@@ -142,6 +143,55 @@ public class UpstreamHttpUtil {
             result = result.replace("{{" + e.getKey() + "}}", e.getValue() != null ? e.getValue().toString() : "");
         }
         return result;
+    }
+
+    /**
+     * Resolve placeholders inside a JSON request body template, properly escaping strings and
+     * serializing collections/maps as JSON arrays/objects (handling both "{{VAR}}" and {{VAR}}).
+     */
+    private String resolveBodyTemplate(String template, Map<String, Object> params) {
+        if (template == null || params == null) {
+            return template;
+        }
+        String result = template;
+        for (Map.Entry<String, Object> e : params.entrySet()) {
+            String token = "{{" + e.getKey() + "}}";
+            if (!result.contains(token)) {
+                continue;
+            }
+            Object val = e.getValue();
+            if (val instanceof Collection<?> || val instanceof Map<?, ?>) {
+                String jsonVal = serializeJson(val);
+                result = result.replace("\"" + token + "\"", jsonVal);
+                result = result.replace(token, jsonVal);
+            } else if (val instanceof Number || val instanceof Boolean) {
+                result = result.replace(token, val.toString());
+            } else {
+                String escaped = escapeJsonStringContent(val != null ? val.toString() : "");
+                result = result.replace(token, escaped);
+            }
+        }
+        return result;
+    }
+
+    private String serializeJson(Object value) {
+        try {
+            return MAPPER.writeValueAsString(value);
+        } catch (Exception ex) {
+            return "[]";
+        }
+    }
+
+    private String escapeJsonStringContent(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return "";
+        }
+        try {
+            String quoted = MAPPER.writeValueAsString(raw);
+            return quoted.length() >= 2 ? quoted.substring(1, quoted.length() - 1) : raw;
+        } catch (Exception ex) {
+            return raw.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r");
+        }
     }
 
     private JsonNode navigate(JsonNode root, String path) {

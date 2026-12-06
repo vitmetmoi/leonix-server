@@ -25,6 +25,8 @@ public class AdminModelRequest {
 
     private String capabilities;
 
+    private String avatarUrl;
+
     @Builder.Default
     private Boolean isActive = true;
 

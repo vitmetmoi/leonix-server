@@ -37,6 +37,9 @@ public class AiModel {
     @Column(columnDefinition = "TEXT")
     private String capabilities; // JSON metadata for client ui capabilities
 
+    @Column(name = "avatar_url", length = 500)
+    private String avatarUrl;
+
     @Builder.Default
     @Column(name = "is_active", nullable = false)
     private Boolean isActive = true;

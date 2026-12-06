@@ -116,6 +116,36 @@ public class AdminController {
         return ResponseEntity.ok(ApiResponse.success("Cập nhật trạng thái model thành công", null));
     }
 
+    @PostMapping("/models/fetch-upstream")
+    public ResponseEntity<ApiResponse<AdminUpstreamFetchResponse>> fetchUpstreamModels(
+            @Valid @RequestBody AdminUpstreamFetchRequest request
+    ) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Đã tải dữ liệu /models từ upstream",
+                adminService.fetchUpstreamModels(request)
+        ));
+    }
+
+    @PostMapping("/models/bulk-sync")
+    public ResponseEntity<ApiResponse<AdminBulkSyncModelsResponse>> bulkSyncModels(
+            @RequestBody AdminBulkSyncModelsRequest request
+    ) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Đồng bộ hàng loạt model & bảng giá thành công",
+                adminService.bulkSyncModels(request)
+        ));
+    }
+
+    @PostMapping("/models/bulk-update")
+    public ResponseEntity<ApiResponse<AdminBulkUpdateModelsResponse>> bulkUpdateModels(
+            @Valid @RequestBody AdminBulkUpdateModelsRequest request
+    ) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Cập nhật hàng loạt AI model thành công",
+                adminService.bulkUpdateModels(request)
+        ));
+    }
+
     @GetMapping("/dispatch-groups")
     public ResponseEntity<ApiResponse<List<AiDispatchGroup>>> listDispatchGroups() {
         return ResponseEntity.ok(ApiResponse.success(adminService.listDispatchGroups()));
@@ -128,10 +158,30 @@ public class AdminController {
         return ResponseEntity.ok(ApiResponse.success(adminService.saveDispatchGroup(request)));
     }
 
+    @PostMapping("/dispatch-groups/bulk-create")
+    public ResponseEntity<ApiResponse<AdminBulkCreateDispatchGroupsResponse>> bulkCreateDispatchGroups(
+            @Valid @RequestBody AdminBulkCreateDispatchGroupsRequest request
+    ) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Tạo hàng loạt cụm điều phối thành công",
+                adminService.bulkCreateDispatchGroups(request)
+        ));
+    }
+
     @DeleteMapping("/dispatch-groups/{id}")
     public ResponseEntity<ApiResponse<Void>> deleteDispatchGroup(@PathVariable Long id) {
         adminService.deleteDispatchGroup(id);
         return ResponseEntity.ok(ApiResponse.success("Xóa cụm điều phối thành công", null));
+    }
+
+    @PostMapping("/dispatch-groups/bulk-delete")
+    public ResponseEntity<ApiResponse<AdminBulkDeleteDispatchGroupsResponse>> bulkDeleteDispatchGroups(
+            @Valid @RequestBody AdminBulkDeleteDispatchGroupsRequest request
+    ) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Xóa hàng loạt cụm điều phối thành công",
+                adminService.bulkDeleteDispatchGroups(request)
+        ));
     }
 
     @PostMapping("/upstream-endpoints")
@@ -139,6 +189,36 @@ public class AdminController {
             @Valid @RequestBody AdminUpstreamEndpointRequest request
     ) {
         return ResponseEntity.ok(ApiResponse.success(adminService.saveUpstreamEndpoint(request)));
+    }
+
+    @PostMapping("/upstream-endpoints/bulk-create")
+    public ResponseEntity<ApiResponse<AdminBulkUpstreamEndpointsResponse>> bulkCreateUpstreamEndpoints(
+            @Valid @RequestBody AdminBulkCreateUpstreamEndpointsRequest request
+    ) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Thêm hàng loạt upstream node thành công",
+                adminService.bulkCreateUpstreamEndpoints(request)
+        ));
+    }
+
+    @PostMapping("/upstream-endpoints/bulk-update")
+    public ResponseEntity<ApiResponse<AdminBulkUpstreamEndpointsResponse>> bulkUpdateUpstreamEndpoints(
+            @RequestBody AdminBulkUpdateUpstreamEndpointsRequest request
+    ) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Cập nhật hàng loạt upstream node thành công",
+                adminService.bulkUpdateUpstreamEndpoints(request)
+        ));
+    }
+
+    @PostMapping("/upstream-endpoints/bulk-delete")
+    public ResponseEntity<ApiResponse<AdminBulkUpstreamEndpointsResponse>> bulkDeleteUpstreamEndpoints(
+            @RequestBody AdminBulkDeleteUpstreamEndpointsRequest request
+    ) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Xóa hàng loạt upstream node thành công",
+                adminService.bulkDeleteUpstreamEndpoints(request)
+        ));
     }
 
     @PutMapping("/upstream-endpoints/{id}/toggle-status")
