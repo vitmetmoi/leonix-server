@@ -66,23 +66,18 @@ public class AiGatewayServiceImpl implements AiGatewayService {
     @Override
     @Transactional(readOnly = true)
     public BigDecimal calculatePrice(String modelId, String capabilityCode, String resolution, String duration, Integer charCount) {
-        // Try exact match first
-        Optional<AiModelPricing> exact = aiModelPricingRepository
-                .findFirstByModelIdAndCapabilityCodeAndResolutionAndDuration(modelId, capabilityCode, resolution, duration);
+        List<AiModelPricing> tiers = modelId != null ? aiModelPricingRepository.findByModelId(modelId) : Collections.emptyList();
+        String targetCap = normToken(capabilityCode);
+        String targetRes = normToken(resolution);
+        String targetDur = normToken(duration);
 
-        if (exact.isPresent()) {
-            return exact.get().getSellPrice();
-        }
-
-        // Try capability match
-        Optional<AiModelPricing> general = aiModelPricingRepository.findFirstByModelIdAndCapabilityCode(modelId, capabilityCode);
-        if (general.isPresent()) {
-            AiModelPricing pricing = general.get();
-            if ("PER_1K_CHARS".equalsIgnoreCase(pricing.getPriceUnit()) && charCount != null) {
+        AiModelPricing matched = findBestPricingMatch(tiers, targetCap, targetRes, targetDur);
+        if (matched != null) {
+            if ("PER_1K_CHARS".equalsIgnoreCase(matched.getPriceUnit()) && charCount != null) {
                 double blocks = Math.ceil((double) Math.max(1, charCount) / 1000.0);
-                return pricing.getSellPrice().multiply(BigDecimal.valueOf(blocks));
+                return matched.getSellPrice().multiply(BigDecimal.valueOf(blocks));
             }
-            return pricing.getSellPrice();
+            return matched.getSellPrice();
         }
 
         // Default baseline pricing if not seeded yet
@@ -92,6 +87,60 @@ public class AiGatewayServiceImpl implements AiGatewayService {
             return BigDecimal.valueOf(100);
         }
         return BigDecimal.valueOf(504); // Default 8s 720p Grok video
+    }
+
+    private AiModelPricing findBestPricingMatch(List<AiModelPricing> tiers, String targetCap, String targetRes, String targetDur) {
+        if (tiers == null || tiers.isEmpty()) return null;
+
+        // 1. Exact capability + resolution + duration (treating null and blank equivalently)
+        for (AiModelPricing p : tiers) {
+            if ((targetCap.isEmpty() || normToken(p.getCapabilityCode()).equals(targetCap))
+                    && normToken(p.getResolution()).equals(targetRes)
+                    && normToken(p.getDuration()).equals(targetDur)) {
+                return p;
+            }
+        }
+        // 2. Capability + resolution (no duration dimension on tier)
+        if (!targetRes.isEmpty()) {
+            for (AiModelPricing p : tiers) {
+                if ((targetCap.isEmpty() || normToken(p.getCapabilityCode()).equals(targetCap))
+                        && normToken(p.getResolution()).equals(targetRes)
+                        && normToken(p.getDuration()).isEmpty()) {
+                    return p;
+                }
+            }
+        }
+        // 3. Capability + duration (no resolution dimension on tier)
+        if (!targetDur.isEmpty()) {
+            for (AiModelPricing p : tiers) {
+                if ((targetCap.isEmpty() || normToken(p.getCapabilityCode()).equals(targetCap))
+                        && normToken(p.getResolution()).isEmpty()
+                        && normToken(p.getDuration()).equals(targetDur)) {
+                    return p;
+                }
+            }
+        }
+        // 4. Flat rate tier for capability (both resolution and duration blank)
+        if (!targetCap.isEmpty()) {
+            for (AiModelPricing p : tiers) {
+                if (normToken(p.getCapabilityCode()).equals(targetCap)
+                        && normToken(p.getResolution()).isEmpty()
+                        && normToken(p.getDuration()).isEmpty()) {
+                    return p;
+                }
+            }
+            // 5. Any tier for capability
+            for (AiModelPricing p : tiers) {
+                if (normToken(p.getCapabilityCode()).equals(targetCap)) {
+                    return p;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String normToken(String value) {
+        return value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
     }
 
     @Override

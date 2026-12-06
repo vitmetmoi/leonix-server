@@ -45,6 +45,26 @@ public class ScriptLlmClient {
             String userStory,
             String language
     ) {
+        String userMessage = buildUserMessage(userStory, language);
+        RawCompletionResult raw = generateRawCompletion(config, systemPrompt, userMessage, userStory, language);
+        LlmGenerationResult parsed = parseStructuredContent(raw.text(), raw.sources(), raw.rawEnvelope());
+        return new LlmGenerationResult(
+                parsed.title(),
+                parsed.script(),
+                parsed.sources(),
+                raw.rawEnvelope(),
+                raw.upstreamName(),
+                raw.endpointUrl()
+        );
+    }
+
+    public RawCompletionResult generateRawCompletion(
+            ScriptConfig config,
+            String systemPrompt,
+            String userMessage,
+            String rawStory,
+            String language
+    ) {
         String modelId = config.getModelId() != null ? config.getModelId().trim() : "";
         if (modelId.isBlank()) {
             throw new IllegalStateException("Chưa chọn AI Model cho Script Writer trong Admin > AI Script & Config.");
@@ -76,7 +96,6 @@ public class ScriptLlmClient {
                     "Cụm Điều Phối '" + dispatchGroup.getName() + "' của model '" + model.getName() + "' chưa có Upstream Node active nào trong Admin > AI Gateway.");
         }
 
-        String userMessage = buildUserMessage(userStory, language);
         int attempts = 0;
         List<String> errors = new ArrayList<>();
 
@@ -90,11 +109,11 @@ public class ScriptLlmClient {
 
             attempts++;
             try {
-                log.info("Executing script rewrite via model '{}' upstream #{} [Priority {}]: {}",
+                log.info("Executing script completion via model '{}' upstream #{} [Priority {}]: {}",
                         model.getId(), attempts, upstream.getPriority(), upstream.getName());
 
-                LlmGenerationResult result = callUpstreamEndpoint(
-                        upstream, model, config, systemPrompt, userMessage, userStory, language);
+                RawCompletionResult result = callUpstreamRaw(
+                        upstream, model, config, systemPrompt, userMessage, rawStory, language);
 
                 upstream.setConsecutiveFailures(0);
                 upstream.setHealthStatus("HEALTHY");
@@ -139,7 +158,7 @@ public class ScriptLlmClient {
                 .orElse(null);
     }
 
-    LlmGenerationResult callUpstreamEndpoint(
+    RawCompletionResult callUpstreamRaw(
             AiUpstreamEndpoint upstream,
             AiModel model,
             ScriptConfig config,
@@ -183,10 +202,24 @@ public class ScriptLlmClient {
             }
         }
 
-        return interpretUpstreamResponse(upstream, rawResponse, url);
+        return interpretRawResponse(upstream, rawResponse, url);
     }
 
-    private LlmGenerationResult interpretUpstreamResponse(
+    LlmGenerationResult callUpstreamEndpoint(
+            AiUpstreamEndpoint upstream,
+            AiModel model,
+            ScriptConfig config,
+            String systemPrompt,
+            String userMessage,
+            String rawStory,
+            String language
+    ) {
+        RawCompletionResult raw = callUpstreamRaw(upstream, model, config, systemPrompt, userMessage, rawStory, language);
+        LlmGenerationResult parsed = parseStructuredContent(raw.text(), raw.sources(), raw.rawEnvelope());
+        return new LlmGenerationResult(parsed.title(), parsed.script(), parsed.sources(), raw.rawEnvelope(), raw.upstreamName(), raw.endpointUrl());
+    }
+
+    private RawCompletionResult interpretRawResponse(
             AiUpstreamEndpoint upstream,
             String rawResponse,
             String endpointUrl
@@ -199,12 +232,9 @@ public class ScriptLlmClient {
         try {
             root = MAPPER.readTree(rawResponse);
         } catch (Exception ex) {
-            // Upstream returned plain text instead of JSON envelope
-            LlmGenerationResult plain = parseStructuredContent(rawResponse, Collections.emptyList(), rawResponse);
-            return new LlmGenerationResult(plain.title(), plain.script(), plain.sources(), rawResponse, upstream.getName(), endpointUrl);
+            return new RawCompletionResult(rawResponse, Collections.emptyList(), rawResponse, upstream.getName(), endpointUrl);
         }
 
-        // 1. Try explicit responseMapping keys configured on Upstream Node in Gateway
         String mappedTitle = firstNonBlank(
                 upstreamHttpUtil.resolveMapping(upstream, root, "title"),
                 upstreamHttpUtil.resolveMapping(upstream, root, "script_title")
@@ -220,30 +250,25 @@ public class ScriptLlmClient {
         List<ScriptSourceDto> sources = extractGeminiGroundingSources(root);
 
         if (mappedScript != null && !mappedScript.isBlank()) {
-            LlmGenerationResult parsed = parseStructuredContent(mappedScript, sources, rawResponse);
-            String finalTitle = (mappedTitle != null && !mappedTitle.isBlank()) ? mappedTitle : parsed.title();
-            return new LlmGenerationResult(finalTitle, parsed.script(), parsed.sources(), rawResponse, upstream.getName(), endpointUrl);
+            String combined = (mappedTitle != null && !mappedTitle.isBlank())
+                    ? (mappedTitle + "\n\n" + mappedScript)
+                    : mappedScript;
+            return new RawCompletionResult(combined, sources, rawResponse, upstream.getName(), endpointUrl);
         }
 
-        // 2. Try standard OpenAI Chat Completions format: choices[0].message.content / output_text
         String openAiText = extractOpenAiText(root);
         if (openAiText != null && !openAiText.isBlank()) {
-            LlmGenerationResult parsed = parseStructuredContent(openAiText, sources, rawResponse);
-            return new LlmGenerationResult(parsed.title(), parsed.script(), parsed.sources(), rawResponse, upstream.getName(), endpointUrl);
+            return new RawCompletionResult(openAiText, sources, rawResponse, upstream.getName(), endpointUrl);
         }
 
-        // 3. Try native Gemini format: candidates[0].content.parts[*].text
         String geminiText = extractGeminiText(root);
         if (geminiText != null && !geminiText.isBlank()) {
-            LlmGenerationResult parsed = parseStructuredContent(geminiText, sources, rawResponse);
-            return new LlmGenerationResult(parsed.title(), parsed.script(), parsed.sources(), rawResponse, upstream.getName(), endpointUrl);
+            return new RawCompletionResult(geminiText, sources, rawResponse, upstream.getName(), endpointUrl);
         }
 
-        // 4. Try Anthropic Messages format: content[0].text
         String anthropicText = extractAnthropicText(root);
         if (anthropicText != null && !anthropicText.isBlank()) {
-            LlmGenerationResult parsed = parseStructuredContent(anthropicText, sources, rawResponse);
-            return new LlmGenerationResult(parsed.title(), parsed.script(), parsed.sources(), rawResponse, upstream.getName(), endpointUrl);
+            return new RawCompletionResult(anthropicText, sources, rawResponse, upstream.getName(), endpointUrl);
         }
 
         throw new IllegalStateException("Không tìm thấy nội dung văn bản trong response của upstream '" + upstream.getName() + "'.");
@@ -568,6 +593,27 @@ public class ScriptLlmClient {
     private String normalizeScriptBody(String script) {
         if (script == null) return "";
         return script.replace("\r\n", "\n").replaceAll("\n{3,}", "\n\n").trim();
+    }
+
+    public String extractCleanJsonObject(String text) {
+        return extractJsonObject(stripCodeFences(text).trim());
+    }
+
+    public JsonNode readLenientJson(String jsonText) {
+        try {
+            return LENIENT_MAPPER.readTree(jsonText);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public record RawCompletionResult(
+            String text,
+            List<ScriptSourceDto> sources,
+            String rawEnvelope,
+            String upstreamName,
+            String endpointUrl
+    ) {
     }
 
     public record LlmGenerationResult(
