@@ -35,6 +35,11 @@ app:
     expiration-ms: 86400000 # 24 hours
   upload:
     dir: uploads
+  ffmpeg:
+    enabled: ${FFMPEG_ENABLED:true}
+    path: ${FFMPEG_PATH:ffmpeg}
+    ffprobe-path: ${FFPROBE_PATH:ffprobe}
+    timeout-seconds: ${FFMPEG_TIMEOUT_SECONDS:120}
 
 cloudflare:
   turnstile:

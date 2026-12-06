@@ -8,6 +8,7 @@ import com.example.myapp.features.gateway.AiModelRepository;
 import com.example.myapp.features.generator.AiJob;
 import com.example.myapp.features.generator.AiJobRepository;
 import com.example.myapp.features.generator.AiJobService;
+import com.example.myapp.features.generator.FfmpegMediaService;
 import com.example.myapp.features.generator.dto.AiJobResponse;
 import com.example.myapp.features.generator.dto.CreateVideoJobRequest;
 import com.example.myapp.features.generator.dto.CreateVoiceJobRequest;
@@ -31,6 +32,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
 
@@ -40,6 +42,7 @@ import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -62,6 +65,9 @@ public class SalesServiceImpl implements SalesService {
     private final ScriptLlmClient scriptLlmClient;
     private final WalletService walletService;
     private final ProjectRepository projectRepository;
+    private final FfmpegMediaService ffmpegMediaService;
+
+    private final Set<String> inFlightMixKeys = ConcurrentHashMap.newKeySet();
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final Pattern OG_TITLE_PATTERN = Pattern.compile(
@@ -226,6 +232,7 @@ public class SalesServiceImpl implements SalesService {
                 .sceneCount(sceneCount)
                 .voiceId(truncate(firstNonBlank(request.getVoiceId(), "nu-mien-bac"), 64))
                 .musicTrackJson(request.getMusicTrack() != null ? writeJson(request.getMusicTrack(), "{}") : null)
+                .bgmVolume(resolveEffectiveBgmVolume(request.getBgmVolume()))
                 .videoModelId(model.getId())
                 .videoModelName(truncate(model.getName(), 180))
                 .duration(truncate(trimToNull(request.getDuration()), 20))
@@ -359,7 +366,10 @@ public class SalesServiceImpl implements SalesService {
                 scene.setVideoJobUuid(job.getJobUuid());
                 scene.setStatus(job.getStatus());
                 scene.setProgress(job.getProgress());
+                scene.setRawOutputUrl(job.getOutputUrl());
                 scene.setOutputUrl(job.getOutputUrl());
+                scene.setMusicMixed(false);
+                scene.setMusicMixError(null);
                 scene.setErrorMessage(job.getErrorMessage());
                 scene.setCostCredits(job.getCostCredits());
                 anyStarted = true;
@@ -394,6 +404,8 @@ public class SalesServiceImpl implements SalesService {
                 break;
             }
         }
+
+        mixReadyScenes(entity, scenes);
 
         entity.setStatus(deriveOverallStatus(scenes));
         entity.setScenesJson(writeJson(scenes, "[]"));
@@ -437,8 +449,9 @@ public class SalesServiceImpl implements SalesService {
         for (SalesStoryboard sb : storyboards) {
             List<SalesSceneDto> scenes = scenesByBoard.getOrDefault(sb.getStoryboardUuid(), Collections.emptyList());
             boolean synced = mergeJobStatusIntoScenes(scenes, jobByUuid);
+            boolean mixedNow = mixReadyScenes(sb, scenes);
             String derived = deriveOverallStatus(scenes);
-            if (synced || !derived.equals(sb.getStatus())) {
+            if (synced || mixedNow || !derived.equals(sb.getStatus())) {
                 sb.setScenesJson(writeJson(scenes, "[]"));
                 sb.setStatus(derived);
                 storyboardRepository.save(sb);
@@ -446,6 +459,167 @@ public class SalesServiceImpl implements SalesService {
             responses.add(mapToResponse(sb, balance, jobByUuid));
         }
         return responses;
+    }
+
+    @Override
+    @Transactional
+    public SalesStoryboardResponse mixAudio(User user, String storyboardUuid, MixSalesAudioRequest request) {
+        SalesStoryboard entity = storyboardRepository.findByStoryboardUuidAndUserId(storyboardUuid, user.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("SalesStoryboard", "storyboardUuid", storyboardUuid));
+
+        MixSalesAudioRequest safeReq = request != null ? request : new MixSalesAudioRequest();
+        if (safeReq.getMusicTrack() != null) {
+            entity.setMusicTrackJson(safeReq.getMusicTrack().isEmpty()
+                    ? null
+                    : writeJson(safeReq.getMusicTrack(), "{}"));
+        }
+        if (safeReq.getBgmVolume() != null) {
+            entity.setBgmVolume(resolveEffectiveBgmVolume(safeReq.getBgmVolume()));
+        }
+
+        List<SalesSceneDto> scenes = readScenes(entity.getScenesJson());
+        Map<String, AiJob> jobByUuid = fetchJobsMap(user, scenes);
+        mergeJobStatusIntoScenes(scenes, jobByUuid);
+
+        Map<String, Object> trackMap = readMap(entity.getMusicTrackJson());
+        String musicUrl = extractMusicField(trackMap, "url");
+        String trackId = extractMusicField(trackMap, "id");
+        double bgmVolume = resolveEffectiveBgmVolume(entity.getBgmVolume());
+
+        Set<Integer> targetScenes = (safeReq.getSceneNumbers() != null && !safeReq.getSceneNumbers().isEmpty())
+                ? new HashSet<>(safeReq.getSceneNumbers())
+                : null;
+
+        for (SalesSceneDto sc : scenes) {
+            if (targetScenes != null && !targetScenes.contains(sc.getSceneNumber())) {
+                continue;
+            }
+            if (!"COMPLETED".equalsIgnoreCase(sc.getStatus())) {
+                continue;
+            }
+            String rawUrl = firstNonBlank(sc.getRawOutputUrl(), sc.getOutputUrl());
+            if (rawUrl == null) {
+                continue;
+            }
+            sc.setRawOutputUrl(rawUrl);
+
+            if (musicUrl == null || bgmVolume < 0.005) {
+                sc.setOutputUrl(rawUrl);
+                sc.setMusicMixed(false);
+                sc.setMusicMixError(null);
+                continue;
+            }
+
+            FfmpegMediaService.MixOutcome outcome = ffmpegMediaService.mixBackgroundMusic(
+                    rawUrl,
+                    musicUrl,
+                    trackId,
+                    bgmVolume,
+                    entity.getStoryboardUuid() + "_s" + sc.getSceneNumber()
+            );
+            if (outcome.success()) {
+                sc.setOutputUrl(outcome.outputUrl());
+                sc.setMusicMixed(true);
+                sc.setMusicMixError(null);
+            } else {
+                sc.setOutputUrl(rawUrl);
+                sc.setMusicMixed(false);
+                sc.setMusicMixError(outcome.errorMessage());
+            }
+        }
+
+        entity.setFinalVideoUrl(null);
+        entity.setFinalVideoError(null);
+        entity.setScenesJson(writeJson(scenes, "[]"));
+        SalesStoryboard saved = storyboardRepository.save(entity);
+        return mapToResponse(saved, fetchAvailableBalance(user), jobByUuid);
+    }
+
+    @Override
+    @Transactional
+    public SalesStoryboardResponse exportFinalVideo(User user, String storyboardUuid, ExportSalesFinalRequest request) {
+        SalesStoryboard entity = storyboardRepository.findByStoryboardUuidAndUserId(storyboardUuid, user.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("SalesStoryboard", "storyboardUuid", storyboardUuid));
+
+        ExportSalesFinalRequest safeReq = request != null ? request : new ExportSalesFinalRequest();
+        if (safeReq.getMusicTrack() != null) {
+            entity.setMusicTrackJson(safeReq.getMusicTrack().isEmpty()
+                    ? null
+                    : writeJson(safeReq.getMusicTrack(), "{}"));
+        }
+        if (safeReq.getBgmVolume() != null) {
+            entity.setBgmVolume(resolveEffectiveBgmVolume(safeReq.getBgmVolume()));
+        }
+
+        List<SalesSceneDto> scenes = readScenes(entity.getScenesJson());
+        Map<String, AiJob> jobByUuid = fetchJobsMap(user, scenes);
+        mergeJobStatusIntoScenes(scenes, jobByUuid);
+
+        List<String> completedRawUrls = scenes.stream()
+                .filter(sc -> "COMPLETED".equalsIgnoreCase(sc.getStatus()))
+                .sorted(Comparator.comparing(sc -> sc.getSceneNumber() != null ? sc.getSceneNumber() : 0))
+                .map(sc -> firstNonBlank(sc.getRawOutputUrl(), sc.getOutputUrl()))
+                .filter(Objects::nonNull)
+                .toList();
+
+        if (completedRawUrls.isEmpty()) {
+            throw new IllegalArgumentException("Chưa có cảnh video nào hoàn thành để ghép.");
+        }
+
+        Map<String, Object> trackMap = readMap(entity.getMusicTrackJson());
+        String musicUrl = extractMusicField(trackMap, "url");
+        String trackId = extractMusicField(trackMap, "id");
+        double bgmVolume = resolveEffectiveBgmVolume(entity.getBgmVolume());
+
+        String exportKey = "export:" + entity.getStoryboardUuid();
+        if (!inFlightMixKeys.add(exportKey)) {
+            throw new IllegalArgumentException("Video hoàn chỉnh đang được xử lý ghép, vui lòng đợi vài giây.");
+        }
+        try {
+            FfmpegMediaService.MixOutcome outcome = ffmpegMediaService.exportConcatenatedVideo(
+                    completedRawUrls,
+                    musicUrl,
+                    trackId,
+                    bgmVolume,
+                    entity.getStoryboardUuid()
+            );
+            if (outcome.success()) {
+                entity.setFinalVideoUrl(outcome.outputUrl());
+                entity.setFinalVideoError(null);
+            } else {
+                entity.setFinalVideoError(outcome.errorMessage());
+            }
+        } finally {
+            inFlightMixKeys.remove(exportKey);
+        }
+
+        entity.setScenesJson(writeJson(scenes, "[]"));
+        SalesStoryboard saved = storyboardRepository.save(entity);
+        return mapToResponse(saved, fetchAvailableBalance(user), jobByUuid);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void handleCompletedVideoJob(String jobUuid) {
+        if (jobUuid == null || jobUuid.isBlank()) {
+            return;
+        }
+        AiJob job = aiJobRepository.findByJobUuid(jobUuid).orElse(null);
+        if (job == null || !"COMPLETED".equalsIgnoreCase(job.getStatus())) {
+            return;
+        }
+        List<SalesStoryboard> matching = storyboardRepository.findByScenesJsonContaining(jobUuid);
+        for (SalesStoryboard sb : matching) {
+            List<SalesSceneDto> scenes = readScenes(sb.getScenesJson());
+            boolean synced = mergeJobStatusIntoScenes(scenes, Map.of(jobUuid, job));
+            boolean mixedNow = mixReadyScenes(sb, scenes);
+            String derived = deriveOverallStatus(scenes);
+            if (synced || mixedNow || !derived.equals(sb.getStatus())) {
+                sb.setScenesJson(writeJson(scenes, "[]"));
+                sb.setStatus(derived);
+                storyboardRepository.save(sb);
+            }
+        }
     }
 
     @Override
@@ -541,25 +715,23 @@ public class SalesServiceImpl implements SalesService {
 
     private String buildRenderPrompt(SalesStoryboard entity, SalesSceneDto scene) {
         StringBuilder sb = new StringBuilder();
-        if (scene.getVisualPrompt() != null && !scene.getVisualPrompt().isBlank()) {
-            sb.append(scene.getVisualPrompt().trim());
-        } else {
-            sb.append("Commercial video showcasing ").append(entity.getProductName());
-        }
-        if (scene.getCameraDirection() != null && !scene.getCameraDirection().isBlank()) {
-            sb.append(" Camera: ").append(scene.getCameraDirection().trim()).append(".");
+        String baseVisual = (scene.getVisualPrompt() != null && !scene.getVisualPrompt().isBlank())
+                ? scene.getVisualPrompt().trim()
+                : ("Commercial video showcasing " + entity.getProductName());
+        sb.append(truncate(baseVisual, 600));
+
+        if (scene.getCameraDirection() != null && !scene.getCameraDirection().isBlank()
+                && !baseVisual.toLowerCase(Locale.ROOT).contains("camera:")) {
+            sb.append(" Camera: ").append(truncate(scene.getCameraDirection().trim(), 120)).append(".");
         }
         if (scene.getVoiceoverText() != null && !scene.getVoiceoverText().isBlank()) {
-            sb.append(" Spoken Vietnamese dialogue (")
+            sb.append(" Voice (")
                     .append(SalesPromptCatalog.resolveVoiceLabel(entity.getVoiceId()))
                     .append("): \"")
-                    .append(scene.getVoiceoverText().trim())
+                    .append(truncate(scene.getVoiceoverText().trim(), 220))
                     .append("\".");
         }
-        if (scene.getOnScreenText() != null && !scene.getOnScreenText().isBlank()) {
-            sb.append(" Product focus caption theme: ").append(scene.getOnScreenText().trim()).append(".");
-        }
-        return sb.toString();
+        return truncate(sb.toString(), 980);
     }
 
     private String resolvePreferredMode(AiModel model, boolean hasRefs) {
@@ -598,19 +770,98 @@ public class SalesServiceImpl implements SalesService {
         return out;
     }
 
+    private boolean mixReadyScenes(SalesStoryboard sb, List<SalesSceneDto> scenes) {
+        Map<String, Object> trackMap = readMap(sb.getMusicTrackJson());
+        String musicUrl = extractMusicField(trackMap, "url");
+        if (musicUrl == null) {
+            return false;
+        }
+        double bgmVolume = resolveEffectiveBgmVolume(sb.getBgmVolume());
+        if (bgmVolume < 0.005 || !ffmpegMediaService.isAvailable()) {
+            return false;
+        }
+        String trackId = extractMusicField(trackMap, "id");
+        boolean changed = false;
+
+        for (SalesSceneDto sc : scenes) {
+            if (!"COMPLETED".equalsIgnoreCase(sc.getStatus())) {
+                continue;
+            }
+            if (Boolean.TRUE.equals(sc.getMusicMixed())
+                    || (sc.getMusicMixError() != null && !sc.getMusicMixError().isBlank())) {
+                continue;
+            }
+            String rawUrl = firstNonBlank(sc.getRawOutputUrl(), sc.getOutputUrl());
+            if (rawUrl == null) {
+                continue;
+            }
+            String key = sb.getStoryboardUuid() + ":" + sc.getSceneNumber();
+            if (!inFlightMixKeys.add(key)) {
+                continue;
+            }
+            try {
+                sc.setRawOutputUrl(rawUrl);
+                FfmpegMediaService.MixOutcome outcome = ffmpegMediaService.mixBackgroundMusic(
+                        rawUrl,
+                        musicUrl,
+                        trackId,
+                        bgmVolume,
+                        sb.getStoryboardUuid() + "_s" + sc.getSceneNumber()
+                );
+                if (outcome.success()) {
+                    sc.setOutputUrl(outcome.outputUrl());
+                    sc.setMusicMixed(true);
+                    sc.setMusicMixError(null);
+                } else {
+                    sc.setOutputUrl(rawUrl);
+                    sc.setMusicMixed(false);
+                    sc.setMusicMixError(outcome.errorMessage());
+                }
+                changed = true;
+            } finally {
+                inFlightMixKeys.remove(key);
+            }
+        }
+        return changed;
+    }
+
+    private double resolveEffectiveBgmVolume(Double requested) {
+        if (requested == null || Double.isNaN(requested) || Double.isInfinite(requested)) {
+            return 0.20;
+        }
+        return Math.max(0.0, Math.min(1.0, requested));
+    }
+
+    private String extractMusicField(Map<String, Object> trackMap, String key) {
+        if (trackMap == null || trackMap.isEmpty()) {
+            return null;
+        }
+        Object raw = trackMap.get(key);
+        return raw != null ? trimToNull(String.valueOf(raw)) : null;
+    }
+
     private boolean mergeJobStatusIntoScenes(List<SalesSceneDto> scenes, Map<String, AiJob> jobByUuid) {
         boolean changed = false;
         for (SalesSceneDto sc : scenes) {
             if (sc.getVideoJobUuid() == null) continue;
             AiJob job = jobByUuid.get(sc.getVideoJobUuid());
             if (job == null) continue;
+            String currentRaw = firstNonBlank(sc.getRawOutputUrl(), sc.getOutputUrl());
+            boolean jobOutputChanged = !Objects.equals(currentRaw, job.getOutputMediaUrl());
             if (!Objects.equals(sc.getStatus(), job.getStatus())
                     || !Objects.equals(sc.getProgress(), job.getProgress())
-                    || !Objects.equals(sc.getOutputUrl(), job.getOutputMediaUrl())
+                    || jobOutputChanged
                     || !Objects.equals(sc.getErrorMessage(), job.getErrorMessage())) {
                 sc.setStatus(job.getStatus());
                 sc.setProgress(job.getProgress());
-                sc.setOutputUrl(job.getOutputMediaUrl());
+                sc.setRawOutputUrl(job.getOutputMediaUrl());
+                if (jobOutputChanged || !"COMPLETED".equalsIgnoreCase(job.getStatus())) {
+                    sc.setOutputUrl(job.getOutputMediaUrl());
+                    sc.setMusicMixed(false);
+                    sc.setMusicMixError(null);
+                } else if (!Boolean.TRUE.equals(sc.getMusicMixed())) {
+                    sc.setOutputUrl(job.getOutputMediaUrl());
+                }
                 sc.setErrorMessage(job.getErrorMessage());
                 if (job.getCostCredits() != null) {
                     sc.setCostCredits(job.getCostCredits());
@@ -685,6 +936,10 @@ public class SalesServiceImpl implements SalesService {
                 .sceneCount(sb.getSceneCount())
                 .voiceId(sb.getVoiceId())
                 .musicTrack(readMap(sb.getMusicTrackJson()))
+                .bgmVolume(resolveEffectiveBgmVolume(sb.getBgmVolume()))
+                .finalVideoUrl(sb.getFinalVideoUrl())
+                .finalVideoError(sb.getFinalVideoError())
+                .ffmpegAvailable(ffmpegMediaService.isAvailable())
                 .videoModelId(sb.getVideoModelId())
                 .videoModelName(sb.getVideoModelName())
                 .duration(sb.getDuration())
@@ -722,6 +977,7 @@ public class SalesServiceImpl implements SalesService {
                 .templateId("hook-sp-benefit-cta")
                 .sceneCount(1)
                 .voiceId("nu-mien-bac")
+                .bgmVolume(0.20)
                 .build();
     }
 

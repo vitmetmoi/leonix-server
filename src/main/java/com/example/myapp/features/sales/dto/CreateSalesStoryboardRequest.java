@@ -41,6 +41,9 @@ public class CreateSalesStoryboardRequest {
 
     private Map<String, Object> musicTrack;
 
+    @Builder.Default
+    private Double bgmVolume = 0.20;
+
     @NotBlank(message = "Vui lòng chọn model tạo video")
     private String modelId;
 

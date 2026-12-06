@@ -26,6 +26,9 @@ public class SalesSceneDto {
     private String status;
     private Integer progress;
     private String outputUrl;
+    private String rawOutputUrl;
+    private Boolean musicMixed;
+    private String musicMixError;
     private String errorMessage;
     private BigDecimal costCredits;
 }

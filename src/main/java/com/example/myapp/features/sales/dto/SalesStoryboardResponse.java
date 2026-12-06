@@ -32,6 +32,10 @@ public class SalesStoryboardResponse {
     private Integer sceneCount;
     private String voiceId;
     private Map<String, Object> musicTrack;
+    private Double bgmVolume;
+    private String finalVideoUrl;
+    private String finalVideoError;
+    private Boolean ffmpegAvailable;
     private String videoModelId;
     private String videoModelName;
     private String duration;

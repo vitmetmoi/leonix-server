@@ -15,6 +15,7 @@ import com.example.myapp.features.workspace.ProjectRepository;
 import com.example.myapp.features.requestaudit.RequestAuditService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,6 +39,7 @@ public class AiJobServiceImpl implements AiJobService {
     private final MediaAssetRepository mediaAssetRepository;
     private final JobMediaService jobMediaService;
     private final RequestAuditService requestAuditService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
     @Transactional
@@ -99,17 +101,7 @@ public class AiJobServiceImpl implements AiJobService {
                 model.getId(), request.getMode(), dispatchParams);
 
         if (!dispatchResult.isSuccess()) {
-            log.error("Video generation failed for job {}: {}", jobUuid, dispatchResult.getErrorMessage());
-            savedJob.setStatus("FAILED");
-            savedJob.setErrorMessage(dispatchResult.getErrorMessage());
-            aiJobRepository.save(savedJob);
-
-            // Auto-refund reserved credits
-            walletService.refundCredits(user, cost, jobUuid);
-            requestAuditService.recordErrorDetails(savedJob, "DISPATCH", dispatchResult.getErrorMessage(),
-                    dispatchParams.toString(), dispatchParams.toString(), null,
-                    dispatchResult.getRawResponse(), dispatchResult.getEndpointUrl());
-            return mapToJobResponse(savedJob);
+            return handleDispatchFailure(savedJob, user, cost, dispatchParams, dispatchResult);
         }
 
         // Job succeeded. If the upstream reported a completed result inline, finalize now;
@@ -178,14 +170,7 @@ public class AiJobServiceImpl implements AiJobService {
                 model.getId(), request.getMode(), dispatchParams);
 
         if (!dispatchResult.isSuccess()) {
-            savedJob.setStatus("FAILED");
-            savedJob.setErrorMessage(dispatchResult.getErrorMessage());
-            aiJobRepository.save(savedJob);
-            walletService.refundCredits(user, cost, jobUuid);
-            requestAuditService.recordErrorDetails(savedJob, "DISPATCH", dispatchResult.getErrorMessage(),
-                    dispatchParams.toString(), dispatchParams.toString(), null,
-                    dispatchResult.getRawResponse(), dispatchResult.getEndpointUrl());
-            return mapToJobResponse(savedJob);
+            return handleDispatchFailure(savedJob, user, cost, dispatchParams, dispatchResult);
         }
 
         String outputUrl = (dispatchResult.getOutputUrl() != null && !dispatchResult.getOutputUrl().isBlank())
@@ -248,11 +233,7 @@ public class AiJobServiceImpl implements AiJobService {
                 model.getId(), "tts", dispatchParams);
 
         if (!dispatchResult.isSuccess()) {
-            savedJob.setStatus("FAILED");
-            savedJob.setErrorMessage(dispatchResult.getErrorMessage());
-            aiJobRepository.save(savedJob);
-            walletService.refundCredits(user, baseCost, jobUuid);
-            return mapToJobResponse(savedJob);
+            return handleDispatchFailure(savedJob, user, baseCost, dispatchParams, dispatchResult);
         }
 
         String outputUrl = (dispatchResult.getOutputUrl() != null && !dispatchResult.getOutputUrl().isBlank())
@@ -269,6 +250,36 @@ public class AiJobServiceImpl implements AiJobService {
         walletService.settleCredits(user, baseCost, jobUuid);
         createMediaAsset(user, project, savedJob, "AUDIO", outputUrl, request.getText());
 
+        return mapToJobResponse(savedJob);
+    }
+
+    private AiJobResponse handleDispatchFailure(
+            AiJob savedJob,
+            User user,
+            BigDecimal cost,
+            Map<String, Object> dispatchParams,
+            UpstreamExecutionResult dispatchResult
+    ) {
+        log.error("{} generation failed for job {}: {}", savedJob.getServiceType(), savedJob.getJobUuid(), dispatchResult.getErrorMessage());
+        savedJob.setStatus("FAILED");
+        savedJob.setErrorMessage(dispatchResult.getErrorMessage());
+        savedJob.setUpstreamEndpointId(dispatchResult.getUpstreamEndpointId());
+        aiJobRepository.save(savedJob);
+
+        walletService.refundCredits(user, cost, savedJob.getJobUuid());
+        String loggedBody = (dispatchResult.getRenderedRequestBody() != null && !dispatchResult.getRenderedRequestBody().isBlank())
+                ? dispatchResult.getRenderedRequestBody()
+                : dispatchParams.toString();
+        requestAuditService.recordErrorDetails(
+                savedJob,
+                "DISPATCH",
+                dispatchResult.getErrorMessage(),
+                dispatchParams.toString(),
+                loggedBody,
+                null,
+                dispatchResult.getRawResponse(),
+                dispatchResult.getEndpointUrl()
+        );
         return mapToJobResponse(savedJob);
     }
 
@@ -371,6 +382,12 @@ public class AiJobServiceImpl implements AiJobService {
         walletService.settleCredits(user, savedJob.getCostCredits(), savedJob.getJobUuid());
         requestAuditService.recordSuccess(savedJob, localUrl);
         createMediaAsset(user, project, savedJob, mediaType, localUrl, promptSnippet);
+        eventPublisher.publishEvent(new AiJobCompletedEvent(
+                savedJob.getId(),
+                savedJob.getJobUuid(),
+                mediaType,
+                localUrl
+        ));
     }
 
     private void createMediaAsset(User user, Project project, AiJob job, String mediaType, String url, String promptSnippet) {

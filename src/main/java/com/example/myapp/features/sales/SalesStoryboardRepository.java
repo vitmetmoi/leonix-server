@@ -11,4 +11,5 @@ import java.util.Optional;
 public interface SalesStoryboardRepository extends JpaRepository<SalesStoryboard, Long> {
     List<SalesStoryboard> findByUserIdOrderByCreatedAtDesc(Long userId, Pageable pageable);
     Optional<SalesStoryboard> findByStoryboardUuidAndUserId(String storyboardUuid, Long userId);
+    List<SalesStoryboard> findByScenesJsonContaining(String jobUuid);
 }

@@ -75,6 +75,16 @@ public class SalesStoryboard {
     @Column(name = "music_track_json", columnDefinition = "TEXT")
     private String musicTrackJson;
 
+    @Builder.Default
+    @Column(name = "bgm_volume", nullable = false)
+    private Double bgmVolume = 0.20;
+
+    @Column(name = "final_video_url", length = 500)
+    private String finalVideoUrl;
+
+    @Column(name = "final_video_error", columnDefinition = "TEXT")
+    private String finalVideoError;
+
     @Column(name = "video_model_id", nullable = false, length = 150)
     private String videoModelId;
 

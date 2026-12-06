@@ -10,6 +10,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.Collection;
@@ -28,22 +29,73 @@ public class UpstreamHttpUtil {
     private final RestTemplate restTemplate;
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
+    public String renderRequestBody(AiUpstreamEndpoint endpoint, Map<String, Object> params) {
+        if (endpoint == null || "GET".equalsIgnoreCase(endpoint.getHttpMethod())) {
+            return null;
+        }
+        return resolveBodyTemplate(endpoint.getRequestBodyTemplate(), params);
+    }
+
     /**
      * Execute the dispatch call against the endpoint using its configured method/URL/body/headers
-     * and return the parsed JSON root of the response. Throws on transport or HTTP error so the
-     * caller can fail over to the next upstream.
+     * and return the parsed JSON root of the response. Retries once on transient transport EOF/reset
+     * before any HTTP response is received, and throws otherwise so caller can fail over cleanly.
      */
     public JsonNode executeCall(AiUpstreamEndpoint endpoint, Map<String, Object> params) {
         String url = resolveTemplate(endpoint.getEndpointUrl(), params);
         HttpHeaders headers = buildHeaders(endpoint, params);
-        String body = "GET".equalsIgnoreCase(endpoint.getHttpMethod()) ? null : resolveBodyTemplate(endpoint.getRequestBodyTemplate(), params);
+        String body = renderRequestBody(endpoint, params);
 
         HttpEntity<String> entity = new HttpEntity<>(body, headers);
         HttpMethod method = HttpMethod.valueOf(endpoint.getHttpMethod() != null ? endpoint.getHttpMethod().toUpperCase() : "POST");
 
-        ResponseEntity<String> resp = restTemplate.exchange(url, method, entity, String.class);
+        ResponseEntity<String> resp = exchangeWithTransientRetry(endpoint.getName(), url, method, entity);
         log.debug("Upstream {} responded with body length {}", endpoint.getName(), resp.getBody() != null ? resp.getBody().length() : 0);
         return parse(resp.getBody());
+    }
+
+    private ResponseEntity<String> exchangeWithTransientRetry(
+            String endpointName,
+            String url,
+            HttpMethod method,
+            HttpEntity<String> entity
+    ) {
+        int maxAttempts = 2;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                return restTemplate.exchange(url, method, entity, String.class);
+            } catch (ResourceAccessException ex) {
+                if (attempt < maxAttempts && isTransientIoError(ex)) {
+                    log.warn("Transient I/O error calling '{}' ({}), retrying attempt #{}: {}",
+                            endpointName, url, attempt + 1, ex.getMessage());
+                    try {
+                        Thread.sleep(400L);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        throw ex;
+                    }
+                    continue;
+                }
+                throw ex;
+            }
+        }
+        throw new IllegalStateException("Unexpected retry termination for " + url);
+    }
+
+    private boolean isTransientIoError(Throwable ex) {
+        Throwable cur = ex;
+        while (cur != null) {
+            String msg = cur.getMessage() != null ? cur.getMessage().toLowerCase() : "";
+            if (msg.contains("unexpected end of file")
+                    || msg.contains("eof")
+                    || msg.contains("connection reset")
+                    || msg.contains("broken pipe")
+                    || msg.contains("goaway")) {
+                return true;
+            }
+            cur = cur.getCause();
+        }
+        return false;
     }
 
     /**

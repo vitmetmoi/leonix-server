@@ -88,8 +88,8 @@ public final class SalesPromptCatalog {
                 QUY TẮC BẮT BUỘC:
                 1. Nếu giá bán, giá gốc và lợi ích (USP) đều bị bỏ trống: TUYỆT ĐỐI KHÔNG tự bịa số liệu giá, phần trăm giảm giá, freeship hay lượt đánh giá.
                 2. Trả về đúng số lượng phần tử trong mảng scenes bằng sceneCount được yêu cầu.
-                3. Mỗi visualPrompt viết bằng tiếng Anh rõ ràng, giàu tính điện ảnh, nhấn mạnh giữ đúng ngoại hình sản phẩm từ ảnh tham chiếu.
-                4. Mỗi voiceoverText viết bằng tiếng Việt tự nhiên, khớp thời lượng cảnh, không dùng ký tự markdown.
+                3. Mỗi visualPrompt viết bằng tiếng Anh súc tích (40-75 từ), giàu tính điện ảnh, nhấn mạnh giữ đúng ngoại hình sản phẩm từ ảnh tham chiếu.
+                4. Mỗi voiceoverText viết bằng tiếng Việt tự nhiên (1-3 câu ngắn), khớp thời lượng cảnh, không dùng ký tự markdown.
                 """;
     }
 

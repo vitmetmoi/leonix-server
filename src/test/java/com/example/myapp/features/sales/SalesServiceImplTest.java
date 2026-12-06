@@ -4,8 +4,10 @@ import com.example.myapp.features.auth.User;
 import com.example.myapp.features.gateway.AiGatewayService;
 import com.example.myapp.features.gateway.AiModel;
 import com.example.myapp.features.gateway.AiModelRepository;
+import com.example.myapp.features.generator.AiJob;
 import com.example.myapp.features.generator.AiJobRepository;
 import com.example.myapp.features.generator.AiJobService;
+import com.example.myapp.features.generator.FfmpegMediaService;
 import com.example.myapp.features.generator.dto.AiJobResponse;
 import com.example.myapp.features.sales.dto.*;
 import com.example.myapp.features.script.ScriptConfigRepository;
@@ -19,9 +21,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Pageable;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -51,6 +55,8 @@ class SalesServiceImplTest {
     private WalletService walletService;
     @Mock
     private ProjectRepository projectRepository;
+    @Mock
+    private FfmpegMediaService ffmpegMediaService;
 
     @InjectMocks
     private SalesServiceImpl salesService;
@@ -173,5 +179,137 @@ class SalesServiceImplTest {
         assertEquals("RENDERING", res.getStatus());
         assertEquals("job_vid1", res.getScenes().get(0).getVideoJobUuid());
         verify(aiJobService, times(1)).createVideoJob(eq(user), any());
+    }
+
+    @Test
+    void getQueue_autoMixesCompletedSceneAndPreservesRawOutputUrl() {
+        SalesStoryboard board = SalesStoryboard.builder()
+                .id(3L)
+                .storyboardUuid("sales_mix1")
+                .user(user)
+                .productName("Serum C")
+                .scriptStyle("ugc-review")
+                .templateId("hook-sp-benefit-cta")
+                .sceneCount(1)
+                .videoModelId("xai/grok-imagine-video")
+                .musicTrackJson("{\"id\":\"trk1\",\"title\":\"Enlivening\",\"url\":\"https://cdn.example/trk1.mp3\"}")
+                .bgmVolume(0.20)
+                .scenesJson("[{\"sceneNumber\":1,\"title\":\"Hook\",\"visualPrompt\":\"P\",\"voiceoverText\":\"V\",\"videoJobUuid\":\"job_m1\",\"status\":\"PROCESSING\",\"progress\":50}]")
+                .status("RENDERING")
+                .build();
+
+        AiJob finishedJob = AiJob.builder()
+                .jobUuid("job_m1")
+                .status("COMPLETED")
+                .progress(100)
+                .outputMediaUrl("/uploads/media/raw_m1.mp4")
+                .costCredits(BigDecimal.valueOf(630))
+                .build();
+
+        when(storyboardRepository.findByUserIdOrderByCreatedAtDesc(eq(10L), any(Pageable.class)))
+                .thenReturn(List.of(board));
+        when(aiJobRepository.findByJobUuidInAndUserId(List.of("job_m1"), 10L))
+                .thenReturn(List.of(finishedJob));
+        when(ffmpegMediaService.isAvailable()).thenReturn(true);
+        when(ffmpegMediaService.mixBackgroundMusic(
+                "/uploads/media/raw_m1.mp4",
+                "https://cdn.example/trk1.mp3",
+                "trk1",
+                0.20,
+                "sales_mix1_s1"
+        )).thenReturn(FfmpegMediaService.MixOutcome.ok("/uploads/media/mixed_sales_mix1_s1.mp4"));
+        when(storyboardRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(walletService.getWalletResponse(user))
+                .thenReturn(WalletResponse.builder().available(BigDecimal.valueOf(5000)).build());
+
+        List<SalesStoryboardResponse> firstPoll = salesService.getQueue(user, 20);
+        assertEquals(1, firstPoll.size());
+        SalesSceneDto sceneAfterFirst = firstPoll.get(0).getScenes().get(0);
+        assertEquals("/uploads/media/mixed_sales_mix1_s1.mp4", sceneAfterFirst.getOutputUrl());
+        assertEquals("/uploads/media/raw_m1.mp4", sceneAfterFirst.getRawOutputUrl());
+        assertTrue(Boolean.TRUE.equals(sceneAfterFirst.getMusicMixed()));
+
+        // Second poll should NOT overwrite the mixed outputUrl or re-run FFmpeg
+        List<SalesStoryboardResponse> secondPoll = salesService.getQueue(user, 20);
+        assertEquals("/uploads/media/mixed_sales_mix1_s1.mp4", secondPoll.get(0).getScenes().get(0).getOutputUrl());
+        verify(ffmpegMediaService, times(1)).mixBackgroundMusic(anyString(), anyString(), anyString(), anyDouble(), anyString());
+    }
+
+    @Test
+    void mixAudio_reMixesCompletedScenesAtZeroExtraCredits() {
+        SalesStoryboard board = SalesStoryboard.builder()
+                .id(4L)
+                .storyboardUuid("sales_remix")
+                .user(user)
+                .productName("Son kem lì")
+                .scriptStyle("ugc-review")
+                .templateId("hook-sp-benefit-cta")
+                .sceneCount(1)
+                .videoModelId("xai/grok-imagine-video")
+                .bgmVolume(0.20)
+                .scenesJson("[{\"sceneNumber\":1,\"title\":\"Hook\",\"visualPrompt\":\"P\",\"voiceoverText\":\"V\",\"status\":\"COMPLETED\",\"progress\":100,\"rawOutputUrl\":\"/uploads/media/raw_s1.mp4\",\"outputUrl\":\"/uploads/media/raw_s1.mp4\",\"musicMixed\":false}]")
+                .status("COMPLETED")
+                .build();
+
+        when(storyboardRepository.findByStoryboardUuidAndUserId("sales_remix", 10L))
+                .thenReturn(Optional.of(board));
+        when(ffmpegMediaService.mixBackgroundMusic(
+                "/uploads/media/raw_s1.mp4",
+                "https://cdn.example/upbeat.mp3",
+                "trk_up",
+                0.35,
+                "sales_remix_s1"
+        )).thenReturn(FfmpegMediaService.MixOutcome.ok("/uploads/media/mixed_remix.mp4"));
+        when(ffmpegMediaService.isAvailable()).thenReturn(true);
+        when(storyboardRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(walletService.getWalletResponse(user))
+                .thenReturn(WalletResponse.builder().available(BigDecimal.valueOf(5000)).build());
+
+        MixSalesAudioRequest req = MixSalesAudioRequest.builder()
+                .musicTrack(Map.of("id", "trk_up", "title", "Upbeat", "url", "https://cdn.example/upbeat.mp3"))
+                .bgmVolume(0.35)
+                .build();
+
+        SalesStoryboardResponse res = salesService.mixAudio(user, "sales_remix", req);
+        assertEquals(0.35, res.getBgmVolume());
+        assertEquals("/uploads/media/mixed_remix.mp4", res.getScenes().get(0).getOutputUrl());
+        assertTrue(Boolean.TRUE.equals(res.getScenes().get(0).getMusicMixed()));
+        verify(aiJobService, never()).createVideoJob(any(), any());
+    }
+
+    @Test
+    void exportFinalVideo_concatenatesCompletedScenesInOrder() {
+        SalesStoryboard board = SalesStoryboard.builder()
+                .id(5L)
+                .storyboardUuid("sales_exp")
+                .user(user)
+                .productName("Sữa rửa mặt")
+                .scriptStyle("problem-solution")
+                .templateId("hook-sp-benefit-cta")
+                .sceneCount(2)
+                .videoModelId("xai/grok-imagine-video")
+                .musicTrackJson("{\"id\":\"trk_e\",\"url\":\"https://cdn.example/exp.mp3\"}")
+                .bgmVolume(0.25)
+                .scenesJson("[{\"sceneNumber\":2,\"title\":\"C2\",\"status\":\"COMPLETED\",\"progress\":100,\"rawOutputUrl\":\"/uploads/media/raw2.mp4\",\"outputUrl\":\"/uploads/media/mixed2.mp4\",\"musicMixed\":true},{\"sceneNumber\":1,\"title\":\"C1\",\"status\":\"COMPLETED\",\"progress\":100,\"rawOutputUrl\":\"/uploads/media/raw1.mp4\",\"outputUrl\":\"/uploads/media/mixed1.mp4\",\"musicMixed\":true}]")
+                .status("COMPLETED")
+                .build();
+
+        when(storyboardRepository.findByStoryboardUuidAndUserId("sales_exp", 10L))
+                .thenReturn(Optional.of(board));
+        when(ffmpegMediaService.exportConcatenatedVideo(
+                List.of("/uploads/media/raw1.mp4", "/uploads/media/raw2.mp4"),
+                "https://cdn.example/exp.mp3",
+                "trk_e",
+                0.25,
+                "sales_exp"
+        )).thenReturn(FfmpegMediaService.MixOutcome.ok("/uploads/media/final_sales_exp.mp4"));
+        when(ffmpegMediaService.isAvailable()).thenReturn(true);
+        when(storyboardRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(walletService.getWalletResponse(user))
+                .thenReturn(WalletResponse.builder().available(BigDecimal.valueOf(5000)).build());
+
+        SalesStoryboardResponse res = salesService.exportFinalVideo(user, "sales_exp", new ExportSalesFinalRequest());
+        assertEquals("/uploads/media/final_sales_exp.mp4", res.getFinalVideoUrl());
+        assertNull(res.getFinalVideoError());
     }
 }

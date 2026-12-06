@@ -17,6 +17,7 @@ public class UpstreamExecutionResult {
     private String workerTaskId;
     private String outputUrl;
     private String rawResponse;
+    private String renderedRequestBody;
     private String errorMessage;
     private int attemptsCount;
     private Long upstreamEndpointId;

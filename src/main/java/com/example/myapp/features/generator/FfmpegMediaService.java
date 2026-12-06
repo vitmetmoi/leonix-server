@@ -1,0 +1,812 @@
+package com.example.myapp.features.generator;
+
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.InetAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.security.MessageDigest;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
+
+/**
+ * Server-side FFmpeg / FFprobe media processing service for LeoNix Sales Video Studio:
+ * - Caches Free To Use / public BGM tracks into uploads/music/
+ * - Mixes BGM into completed scene MP4s using -c:v copy and clean audio ducking (amix normalize=0)
+ * - Concatenates multi-scene storyboards into a single seamless final MP4 with continuous BGM
+ */
+@Service
+@Slf4j
+public class FfmpegMediaService {
+
+    private static final double MIN_ACTIVE_VOLUME = 0.005;
+    private static final double DEFAULT_DURATION_SECONDS = 8.0;
+
+    private final RestTemplate restTemplate;
+    private final String uploadDir;
+    private final boolean ffmpegEnabled;
+    private final String configuredFfmpegPath;
+    private final String configuredFfprobePath;
+    private final long timeoutSeconds;
+    private final CommandRunner commandRunner;
+
+    private volatile String cachedFfmpegBinary;
+    private volatile String cachedFfprobeBinary;
+    private volatile Boolean cachedAvailability;
+
+    @Autowired
+    public FfmpegMediaService(
+            RestTemplate restTemplate,
+            @Value("${app.upload.dir:uploads}") String uploadDir,
+            @Value("${app.ffmpeg.enabled:true}") boolean ffmpegEnabled,
+            @Value("${app.ffmpeg.path:ffmpeg}") String configuredFfmpegPath,
+            @Value("${app.ffmpeg.ffprobe-path:ffprobe}") String configuredFfprobePath,
+            @Value("${app.ffmpeg.timeout-seconds:120}") long timeoutSeconds
+    ) {
+        this(
+                restTemplate,
+                uploadDir,
+                ffmpegEnabled,
+                configuredFfmpegPath,
+                configuredFfprobePath,
+                timeoutSeconds,
+                FfmpegMediaService::executeOsCommand
+        );
+    }
+
+    FfmpegMediaService(
+            RestTemplate restTemplate,
+            String uploadDir,
+            boolean ffmpegEnabled,
+            String configuredFfmpegPath,
+            String configuredFfprobePath,
+            long timeoutSeconds,
+            CommandRunner commandRunner
+    ) {
+        this.restTemplate = restTemplate;
+        this.uploadDir = (uploadDir == null || uploadDir.isBlank()) ? "uploads" : uploadDir;
+        this.ffmpegEnabled = ffmpegEnabled;
+        this.configuredFfmpegPath = configuredFfmpegPath;
+        this.configuredFfprobePath = configuredFfprobePath;
+        this.timeoutSeconds = Math.max(15L, timeoutSeconds);
+        this.commandRunner = commandRunner;
+    }
+
+    public record MixOutcome(boolean success, String outputUrl, String errorMessage) {
+        public static MixOutcome ok(String outputUrl) {
+            return new MixOutcome(true, outputUrl, null);
+        }
+
+        public static MixOutcome fail(String errorMessage) {
+            return new MixOutcome(false, null, errorMessage);
+        }
+    }
+
+    record CommandResult(int exitCode, String output) {}
+
+    @FunctionalInterface
+    interface CommandRunner {
+        CommandResult run(List<String> command, long timeoutSeconds) throws IOException, InterruptedException;
+    }
+
+    private record VideoStreamInfo(int width, int height, boolean hasAudio, double durationSeconds) {}
+
+    /**
+     * Returns true when FFmpeg & FFprobe are enabled and respond cleanly on this host.
+     */
+    public boolean isAvailable() {
+        if (!ffmpegEnabled) {
+            return false;
+        }
+        Boolean cached = this.cachedAvailability;
+        if (cached != null) {
+            return cached;
+        }
+        String ffmpeg = resolveFfmpegBinary();
+        String ffprobe = resolveFfprobeBinary();
+        boolean available = probeBinary(ffmpeg) && probeBinary(ffprobe);
+        if (available) {
+            this.cachedAvailability = true;
+        } else {
+            log.warn("FFmpeg or FFprobe unavailable (ffmpeg={}, ffprobe={}); audio mixing disabled", ffmpeg, ffprobe);
+        }
+        return available;
+    }
+
+    /**
+     * Mixes background music into an already downloaded local scene video.
+     * Uses -c:v copy so video frames remain lossless and processing stays fast.
+     */
+    public MixOutcome mixBackgroundMusic(
+            String videoUrl,
+            String musicUrl,
+            String trackId,
+            double bgmVolume,
+            String outputStem
+    ) {
+        if (!ffmpegEnabled) {
+            return MixOutcome.fail("FFmpeg mixing is disabled in configuration");
+        }
+        if (videoUrl == null || videoUrl.isBlank()) {
+            return MixOutcome.fail("Missing source video URL");
+        }
+        if (musicUrl == null || musicUrl.isBlank()) {
+            return MixOutcome.fail("Missing background music URL");
+        }
+
+        double clampedVolume = clampVolume(bgmVolume);
+        if (clampedVolume < MIN_ACTIVE_VOLUME) {
+            Path existingLocal = resolveLocalUploadPath(videoUrl);
+            return existingLocal != null
+                    ? MixOutcome.ok(toPublicUploadUrl(existingLocal))
+                    : MixOutcome.ok(videoUrl);
+        }
+
+        if (!isAvailable()) {
+            return MixOutcome.fail("FFmpeg / FFprobe binary is not available on server");
+        }
+
+        Path videoPath = resolveLocalUploadPath(videoUrl);
+        if (videoPath == null || !Files.isRegularFile(videoPath)) {
+            return MixOutcome.fail("Local video file not found for mixing: " + videoUrl);
+        }
+
+        Path musicPath;
+        try {
+            musicPath = ensureMusicCached(musicUrl, trackId);
+        } catch (Exception ex) {
+            log.warn("Could not cache BGM track {}: {}", musicUrl, ex.getMessage());
+            return MixOutcome.fail("Không tải được file nhạc nền: " + ex.getMessage());
+        }
+
+        Path mediaDir = getUploadRoot().resolve("media").normalize();
+        try {
+            Files.createDirectories(mediaDir);
+        } catch (IOException ex) {
+            return MixOutcome.fail("Cannot create media directory: " + ex.getMessage());
+        }
+
+        String safeStem = sanitizeStem(outputStem, "scene");
+        String uniqueSuffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String targetFileName = "mixed_" + safeStem + "_" + uniqueSuffix + ".mp4";
+        Path targetPath = mediaDir.resolve(targetFileName);
+        Path tmpOut = mediaDir.resolve(".tmp_" + targetFileName);
+
+        try {
+            VideoStreamInfo info = inspectVideo(videoPath);
+            double duration = info.durationSeconds() > 0.2 ? info.durationSeconds() : DEFAULT_DURATION_SECONDS;
+            double fadeIn = Math.min(0.6, Math.max(0.1, duration * 0.1));
+            double fadeOut = Math.min(1.2, Math.max(0.2, duration * 0.15));
+            double fadeOutStart = Math.max(fadeIn, duration - fadeOut);
+
+            String filterComplex = info.hasAudio()
+                    ? String.format(
+                            Locale.US,
+                            "[1:a]volume=%.3f,afade=t=in:st=0:d=%.2f,afade=t=out:st=%.2f:d=%.2f[bgm];"
+                                    + "[0:a]volume=1.0[orig];"
+                                    + "[orig][bgm]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]",
+                            clampedVolume, fadeIn, fadeOutStart, fadeOut
+                    )
+                    : String.format(
+                            Locale.US,
+                            "[1:a]volume=%.3f,afade=t=in:st=0:d=%.2f,afade=t=out:st=%.2f:d=%.2f[aout]",
+                            clampedVolume, fadeIn, fadeOutStart, fadeOut
+                    );
+
+            List<String> cmd = List.of(
+                    resolveFfmpegBinary(),
+                    "-y",
+                    "-hide_banner",
+                    "-loglevel", "error",
+                    "-i", videoPath.toString(),
+                    "-stream_loop", "-1",
+                    "-i", musicPath.toString(),
+                    "-filter_complex", filterComplex,
+                    "-map", "0:v:0",
+                    "-map", "[aout]",
+                    "-c:v", "copy",
+                    "-c:a", "aac",
+                    "-b:a", "192k",
+                    "-movflags", "+faststart",
+                    "-shortest",
+                    tmpOut.toString()
+            );
+
+            CommandResult res = commandRunner.run(cmd, timeoutSeconds);
+            if (res.exitCode() != 0 || !Files.isRegularFile(tmpOut) || Files.size(tmpOut) < 1024) {
+                log.warn("FFmpeg audio mix failed (exit={}): {}", res.exitCode(), res.output());
+                return MixOutcome.fail("FFmpeg mix thất bại: " + truncate(res.output(), 220));
+            }
+
+            Files.move(tmpOut, targetPath, StandardCopyOption.REPLACE_EXISTING);
+            String publicUrl = "/uploads/media/" + targetFileName;
+            log.info("Mixed BGM (vol={}) into video {} -> {}", clampedVolume, targetFileName, publicUrl);
+            return MixOutcome.ok(publicUrl);
+        } catch (Exception ex) {
+            log.warn("Exception during FFmpeg mix: {}", ex.getMessage());
+            return MixOutcome.fail("Lỗi ghép nhạc FFmpeg: " + ex.getMessage());
+        } finally {
+            deleteQuietly(tmpOut);
+        }
+    }
+
+    /**
+     * Concatenates multiple completed scene MP4s in order and applies continuous BGM if supplied.
+     */
+    public MixOutcome exportConcatenatedVideo(
+            List<String> sceneVideoUrls,
+            String musicUrl,
+            String trackId,
+            double bgmVolume,
+            String storyboardUuid
+    ) {
+        if (!ffmpegEnabled) {
+            return MixOutcome.fail("FFmpeg is disabled in configuration");
+        }
+        if (sceneVideoUrls == null || sceneVideoUrls.isEmpty()) {
+            return MixOutcome.fail("Chưa có cảnh video hoàn thành để ghép");
+        }
+        if (!isAvailable()) {
+            return MixOutcome.fail("FFmpeg / FFprobe binary chưa sẵn sàng trên máy chủ");
+        }
+
+        List<Path> scenePaths = new ArrayList<>();
+        for (String url : sceneVideoUrls) {
+            Path resolved = resolveLocalUploadPath(url);
+            if (resolved == null || !Files.isRegularFile(resolved)) {
+                return MixOutcome.fail("Không tìm thấy file video cục bộ cho cảnh: " + url);
+            }
+            scenePaths.add(resolved);
+        }
+
+        Path mediaDir = getUploadRoot().resolve("media").normalize();
+        try {
+            Files.createDirectories(mediaDir);
+        } catch (IOException ex) {
+            return MixOutcome.fail("Cannot create media directory: " + ex.getMessage());
+        }
+
+        String safeStem = sanitizeStem(storyboardUuid, "storyboard");
+        String rand = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String finalName = "final_" + safeStem + "_" + rand + ".mp4";
+        Path finalPath = mediaDir.resolve(finalName);
+        Path concatRawTmp = mediaDir.resolve(".tmp_concat_" + rand + ".mp4");
+        Path concatListTmp = mediaDir.resolve(".tmp_concat_" + rand + ".txt");
+
+        try {
+            // Single scene fast path
+            if (scenePaths.size() == 1) {
+                if (musicUrl != null && !musicUrl.isBlank() && clampVolume(bgmVolume) >= MIN_ACTIVE_VOLUME) {
+                    MixOutcome mixed = mixBackgroundMusic(
+                            toPublicUploadUrl(scenePaths.get(0)),
+                            musicUrl,
+                            trackId,
+                            bgmVolume,
+                            "final_" + safeStem
+                    );
+                    return mixed;
+                }
+                Files.copy(scenePaths.get(0), finalPath, StandardCopyOption.REPLACE_EXISTING);
+                return MixOutcome.ok("/uploads/media/" + finalName);
+            }
+
+            List<VideoStreamInfo> infos = new ArrayList<>();
+            for (Path scenePath : scenePaths) {
+                infos.add(inspectVideo(scenePath));
+            }
+
+            boolean canFastCopyConcat = areUniformStreams(infos) && runFastConcat(scenePaths, concatListTmp, concatRawTmp);
+            if (!canFastCopyConcat) {
+                deleteQuietly(concatRawTmp);
+                boolean normalizedOk = runNormalizedConcat(scenePaths, infos, concatRawTmp);
+                if (!normalizedOk || !Files.isRegularFile(concatRawTmp) || Files.size(concatRawTmp) < 1024) {
+                    return MixOutcome.fail("Không thể ghép các cảnh video lại với nhau");
+                }
+            }
+
+            double clampedVol = clampVolume(bgmVolume);
+            if (musicUrl != null && !musicUrl.isBlank() && clampedVol >= MIN_ACTIVE_VOLUME) {
+                MixOutcome mixed = mixBackgroundMusic(
+                        "/uploads/media/" + concatRawTmp.getFileName().toString(),
+                        musicUrl,
+                        trackId,
+                        clampedVol,
+                        "final_" + safeStem
+                );
+                if (!mixed.success()) {
+                    return mixed;
+                }
+                Path mixedFile = resolveLocalUploadPath(mixed.outputUrl());
+                if (mixedFile != null && Files.isRegularFile(mixedFile)) {
+                    Files.move(mixedFile, finalPath, StandardCopyOption.REPLACE_EXISTING);
+                    return MixOutcome.ok("/uploads/media/" + finalName);
+                }
+                return mixed;
+            }
+
+            Files.move(concatRawTmp, finalPath, StandardCopyOption.REPLACE_EXISTING);
+            return MixOutcome.ok("/uploads/media/" + finalName);
+        } catch (Exception ex) {
+            log.warn("Failed exporting concatenated storyboard {}: {}", storyboardUuid, ex.getMessage());
+            return MixOutcome.fail("Lỗi xuất video hoàn chỉnh: " + ex.getMessage());
+        } finally {
+            deleteQuietly(concatRawTmp);
+            deleteQuietly(concatListTmp);
+        }
+    }
+
+    /**
+     * Ensures a remote Free To Use / public MP3 track is cached under uploads/music/
+     * or resolves an already local /uploads/... audio file safely.
+     */
+    Path ensureMusicCached(String musicUrl, String trackId) throws IOException {
+        Path localMusic = resolveLocalUploadPath(musicUrl);
+        if (localMusic != null && Files.isRegularFile(localMusic)) {
+            return localMusic;
+        }
+
+        URI uri = URI.create(musicUrl.trim());
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        if (!"https".equals(scheme) && !"http".equals(scheme)) {
+            throw new IllegalArgumentException("Unsupported music URL scheme");
+        }
+        if (!isSafePublicHost(uri.getHost())) {
+            throw new IllegalArgumentException("Unsafe music URL host");
+        }
+
+        Path musicDir = getUploadRoot().resolve("music").normalize();
+        Files.createDirectories(musicDir);
+
+        String cacheKey = buildMusicCacheKey(trackId, musicUrl);
+        Path targetPath = musicDir.resolve(cacheKey + ".mp3");
+        if (Files.isRegularFile(targetPath) && Files.size(targetPath) > 1024) {
+            return targetPath;
+        }
+
+        ResponseEntity<byte[]> response = restTemplate.getForEntity(uri, byte[].class);
+        byte[] bytes = response.getBody();
+        if (!response.getStatusCode().is2xxSuccessful() || bytes == null || bytes.length < 512) {
+            throw new IOException("Empty or unsuccessful music download");
+        }
+
+        Path tmpFile = musicDir.resolve(".tmp_" + cacheKey + "_" + UUID.randomUUID().toString().substring(0, 6) + ".mp3");
+        try {
+            Files.write(tmpFile, bytes);
+            Files.move(tmpFile, targetPath, StandardCopyOption.REPLACE_EXISTING);
+            return targetPath;
+        } finally {
+            deleteQuietly(tmpFile);
+        }
+    }
+
+    /**
+     * Resolves a local /uploads/... or /api/uploads/... URL (or uploads/... path) safely inside uploadDir.
+     */
+    public Path resolveLocalUploadPath(String urlOrPath) {
+        if (urlOrPath == null || urlOrPath.isBlank()) {
+            return null;
+        }
+        String trimmed = urlOrPath.trim();
+        String relative = null;
+
+        int uploadsIdx = trimmed.indexOf("/uploads/");
+        if (uploadsIdx >= 0) {
+            relative = trimmed.substring(uploadsIdx + "/uploads/".length());
+        } else if (trimmed.startsWith("uploads/")) {
+            relative = trimmed.substring("uploads/".length());
+        } else {
+            return null;
+        }
+
+        int queryIdx = relative.indexOf('?');
+        if (queryIdx >= 0) {
+            relative = relative.substring(0, queryIdx);
+        }
+        if (relative.isBlank()) {
+            return null;
+        }
+
+        Path root = getUploadRoot();
+        Path resolved = root.resolve(relative).normalize();
+        if (!resolved.startsWith(root)) {
+            return null;
+        }
+        return resolved;
+    }
+
+    private String toPublicUploadUrl(Path localFile) {
+        Path root = getUploadRoot();
+        Path rel = root.relativize(localFile.toAbsolutePath().normalize());
+        return "/uploads/" + rel.toString().replace('\\', '/');
+    }
+
+    private Path getUploadRoot() {
+        return Paths.get(uploadDir).toAbsolutePath().normalize();
+    }
+
+    private boolean runFastConcat(List<Path> scenePaths, Path concatListTmp, Path concatRawTmp)
+            throws IOException, InterruptedException {
+        StringBuilder sb = new StringBuilder();
+        for (Path p : scenePaths) {
+            String escaped = p.toAbsolutePath().normalize().toString()
+                    .replace('\\', '/')
+                    .replace("'", "'\\''");
+            sb.append("file '").append(escaped).append("'\n");
+        }
+        Files.writeString(concatListTmp, sb.toString(), StandardCharsets.UTF_8);
+
+        List<String> cmd = List.of(
+                resolveFfmpegBinary(),
+                "-y",
+                "-hide_banner",
+                "-loglevel", "error",
+                "-f", "concat",
+                "-safe", "0",
+                "-i", concatListTmp.toString(),
+                "-c", "copy",
+                "-movflags", "+faststart",
+                concatRawTmp.toString()
+        );
+        CommandResult res = commandRunner.run(cmd, timeoutSeconds);
+        return res.exitCode() == 0 && Files.isRegularFile(concatRawTmp) && Files.size(concatRawTmp) > 1024;
+    }
+
+    private boolean runNormalizedConcat(List<Path> scenePaths, List<VideoStreamInfo> infos, Path concatRawTmp)
+            throws IOException, InterruptedException {
+        VideoStreamInfo first = infos.get(0);
+        int targetW = ensureEven(first.width() > 0 ? first.width() : 720);
+        int targetH = ensureEven(first.height() > 0 ? first.height() : 1280);
+
+        List<String> cmd = new ArrayList<>();
+        cmd.add(resolveFfmpegBinary());
+        cmd.add("-y");
+        cmd.add("-hide_banner");
+        cmd.add("-loglevel");
+        cmd.add("error");
+
+        for (Path p : scenePaths) {
+            cmd.add("-i");
+            cmd.add(p.toString());
+        }
+
+        // Append silent lavfi audio input for any scene that lacks an audio stream
+        Map<Integer, Integer> silentAudioInputIdx = new HashMap<>();
+        int nextInputIdx = scenePaths.size();
+        for (int i = 0; i < infos.size(); i++) {
+            if (!infos.get(i).hasAudio()) {
+                double dur = infos.get(i).durationSeconds() > 0.2 ? infos.get(i).durationSeconds() : DEFAULT_DURATION_SECONDS;
+                cmd.add("-f");
+                cmd.add("lavfi");
+                cmd.add("-t");
+                cmd.add(String.format(Locale.US, "%.2f", dur));
+                cmd.add("-i");
+                cmd.add("anullsrc=channel_layout=stereo:sample_rate=44100");
+                silentAudioInputIdx.put(i, nextInputIdx++);
+            }
+        }
+
+        StringBuilder filter = new StringBuilder();
+        StringBuilder concatInputs = new StringBuilder();
+        for (int i = 0; i < infos.size(); i++) {
+            filter.append(String.format(
+                    Locale.US,
+                    "[%d:v]scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=30,format=yuv420p[v%d];",
+                    i, targetW, targetH, targetW, targetH, i
+            ));
+            Integer silentIdx = silentAudioInputIdx.get(i);
+            if (silentIdx != null) {
+                filter.append(String.format(
+                        Locale.US,
+                        "[%d:a]aformat=sample_rates=44100:channel_layouts=stereo[a%d];",
+                        silentIdx, i
+                ));
+            } else {
+                filter.append(String.format(
+                        Locale.US,
+                        "[%d:a]aformat=sample_rates=44100:channel_layouts=stereo[a%d];",
+                        i, i
+                ));
+            }
+            concatInputs.append("[v").append(i).append("][a").append(i).append("]");
+        }
+        filter.append(concatInputs)
+                .append("concat=n=").append(infos.size()).append(":v=1:a=1[vout][aout]");
+
+        cmd.add("-filter_complex");
+        cmd.add(filter.toString());
+        cmd.add("-map");
+        cmd.add("[vout]");
+        cmd.add("-map");
+        cmd.add("[aout]");
+        cmd.add("-c:v");
+        cmd.add("libx264");
+        cmd.add("-preset");
+        cmd.add("veryfast");
+        cmd.add("-crf");
+        cmd.add("22");
+        cmd.add("-pix_fmt");
+        cmd.add("yuv420p");
+        cmd.add("-c:a");
+        cmd.add("aac");
+        cmd.add("-b:a");
+        cmd.add("192k");
+        cmd.add("-movflags");
+        cmd.add("+faststart");
+        cmd.add(concatRawTmp.toString());
+
+        CommandResult res = commandRunner.run(cmd, timeoutSeconds);
+        if (res.exitCode() != 0) {
+            log.warn("FFmpeg normalized concat failed (exit={}): {}", res.exitCode(), res.output());
+            return false;
+        }
+        return true;
+    }
+
+    private boolean areUniformStreams(List<VideoStreamInfo> infos) {
+        if (infos.isEmpty()) return false;
+        VideoStreamInfo first = infos.get(0);
+        if (first.width() <= 0 || first.height() <= 0) return false;
+        for (VideoStreamInfo info : infos) {
+            if (info.width() != first.width()
+                    || info.height() != first.height()
+                    || info.hasAudio() != first.hasAudio()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private VideoStreamInfo inspectVideo(Path videoPath) {
+        String ffprobe = resolveFfprobeBinary();
+        int width = 0;
+        int height = 0;
+        boolean hasAudio = false;
+        double duration = DEFAULT_DURATION_SECONDS;
+
+        try {
+            CommandResult videoRes = commandRunner.run(
+                    List.of(ffprobe, "-v", "error", "-select_streams", "v:0",
+                            "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", videoPath.toString()),
+                    15
+            );
+            if (videoRes.exitCode() == 0 && !videoRes.output().isBlank()) {
+                String[] dims = videoRes.output().trim().split("\\R")[0].split("x");
+                if (dims.length == 2) {
+                    width = parsePositiveInt(dims[0], 0);
+                    height = parsePositiveInt(dims[1], 0);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+
+        try {
+            CommandResult audioRes = commandRunner.run(
+                    List.of(ffprobe, "-v", "error", "-select_streams", "a",
+                            "-show_entries", "stream=codec_type", "-of", "csv=p=0", videoPath.toString()),
+                    15
+            );
+            hasAudio = audioRes.exitCode() == 0 && !audioRes.output().isBlank();
+        } catch (Exception ignored) {
+        }
+
+        try {
+            CommandResult durRes = commandRunner.run(
+                    List.of(ffprobe, "-v", "error", "-show_entries", "format=duration",
+                            "-of", "csv=p=0", videoPath.toString()),
+                    15
+            );
+            if (durRes.exitCode() == 0 && !durRes.output().isBlank()) {
+                duration = Double.parseDouble(durRes.output().trim().split("\\R")[0]);
+            }
+        } catch (Exception ignored) {
+        }
+
+        return new VideoStreamInfo(width, height, hasAudio, duration);
+    }
+
+    private boolean probeBinary(String binary) {
+        if (binary == null || binary.isBlank()) {
+            return false;
+        }
+        try {
+            CommandResult res = commandRunner.run(List.of(binary, "-version"), 10);
+            return res.exitCode() == 0;
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    String resolveFfmpegBinary() {
+        if (cachedFfmpegBinary == null) {
+            cachedFfmpegBinary = resolveBinary(configuredFfmpegPath, "ffmpeg");
+        }
+        return cachedFfmpegBinary;
+    }
+
+    String resolveFfprobeBinary() {
+        if (cachedFfprobeBinary == null) {
+            cachedFfprobeBinary = resolveBinary(configuredFfprobePath, "ffprobe");
+        }
+        return cachedFfprobeBinary;
+    }
+
+    private String resolveBinary(String configured, String toolName) {
+        if (configured != null && !configured.isBlank() && !configured.equals(toolName)) {
+            return configured.trim();
+        }
+        if (probeBinaryDirect(toolName)) {
+            return toolName;
+        }
+        boolean isWindows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+        if (isWindows) {
+            String exeName = toolName + ".exe";
+            List<Path> fixedCandidates = new ArrayList<>();
+            String localAppData = System.getenv("LOCALAPPDATA");
+            String userProfile = System.getenv("USERPROFILE");
+            if (localAppData != null) {
+                fixedCandidates.add(Paths.get(localAppData, "Microsoft", "WinGet", "Links", exeName));
+            }
+            fixedCandidates.add(Paths.get("C:", "ffmpeg", "bin", exeName));
+            fixedCandidates.add(Paths.get("C:", "ProgramData", "chocolatey", "bin", exeName));
+            if (userProfile != null) {
+                fixedCandidates.add(Paths.get(userProfile, "scoop", "shims", exeName));
+            }
+            for (Path candidate : fixedCandidates) {
+                if (Files.isRegularFile(candidate)) {
+                    return candidate.toAbsolutePath().toString();
+                }
+            }
+            if (localAppData != null) {
+                Path wingetPackages = Paths.get(localAppData, "Microsoft", "WinGet", "Packages");
+                if (Files.isDirectory(wingetPackages)) {
+                    try (Stream<Path> walk = Files.find(wingetPackages, 4,
+                            (path, attrs) -> attrs.isRegularFile()
+                                    && path.getFileName().toString().equalsIgnoreCase(exeName))) {
+                        Optional<Path> found = walk.findFirst();
+                        if (found.isPresent()) {
+                            return found.get().toAbsolutePath().toString();
+                        }
+                    } catch (IOException ignored) {
+                    }
+                }
+            }
+        }
+        return (configured != null && !configured.isBlank()) ? configured.trim() : toolName;
+    }
+
+    private boolean probeBinaryDirect(String cmd) {
+        try {
+            CommandResult res = commandRunner.run(List.of(cmd, "-version"), 5);
+            return res.exitCode() == 0;
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    private static CommandResult executeOsCommand(List<String> command, long timeoutSec)
+            throws IOException, InterruptedException {
+        ProcessBuilder pb = new ProcessBuilder(command);
+        pb.redirectErrorStream(true);
+        Process process = pb.start();
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        Thread reader = new Thread(() -> {
+            try (InputStream is = process.getInputStream()) {
+                is.transferTo(buffer);
+            } catch (IOException ignored) {
+            }
+        });
+        reader.setDaemon(true);
+        reader.start();
+
+        boolean finished = process.waitFor(timeoutSec, TimeUnit.SECONDS);
+        if (!finished) {
+            process.destroyForcibly();
+            reader.join(2000);
+            return new CommandResult(-1, "Command timed out after " + timeoutSec + "s");
+        }
+        reader.join(2000);
+        return new CommandResult(process.exitValue(), buffer.toString(StandardCharsets.UTF_8));
+    }
+
+    private static double clampVolume(double vol) {
+        if (Double.isNaN(vol) || Double.isInfinite(vol)) {
+            return 0.20;
+        }
+        return Math.max(0.0, Math.min(1.0, vol));
+    }
+
+    private static int ensureEven(int value) {
+        int v = Math.max(64, value);
+        return (v % 2 == 0) ? v : (v - 1);
+    }
+
+    private static int parsePositiveInt(String raw, int fallback) {
+        try {
+            int val = Integer.parseInt(raw.trim());
+            return val > 0 ? val : fallback;
+        } catch (Exception ex) {
+            return fallback;
+        }
+    }
+
+    private static String sanitizeStem(String raw, String fallback) {
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        String cleaned = raw.replaceAll("[^a-zA-Z0-9_-]", "_").replaceAll("_+", "_");
+        if (cleaned.length() > 36) {
+            cleaned = cleaned.substring(0, 36);
+        }
+        return cleaned.isBlank() ? fallback : cleaned;
+    }
+
+    private static String buildMusicCacheKey(String trackId, String musicUrl) {
+        String prefix = sanitizeStem(trackId, "track");
+        String hash = sha256Hex(musicUrl).substring(0, 10);
+        return prefix + "_" + hash;
+    }
+
+    private static String sha256Hex(String input) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(input.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : digest) {
+                sb.append(String.format("%02x", b));
+            }
+            return sb.toString();
+        } catch (Exception ex) {
+            return Integer.toHexString(input.hashCode());
+        }
+    }
+
+    private static boolean isSafePublicHost(String host) {
+        if (host == null || host.isBlank()) {
+            return false;
+        }
+        String lower = host.toLowerCase(Locale.ROOT);
+        if (lower.equals("localhost") || lower.endsWith(".local") || lower.endsWith(".internal")) {
+            return false;
+        }
+        try {
+            InetAddress[] addresses = InetAddress.getAllByName(host);
+            for (InetAddress addr : addresses) {
+                if (addr.isAnyLocalAddress()
+                        || addr.isLoopbackAddress()
+                        || addr.isLinkLocalAddress()
+                        || addr.isSiteLocalAddress()
+                        || addr.isMulticastAddress()) {
+                    return false;
+                }
+            }
+            return addresses.length > 0;
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    private static void deleteQuietly(Path path) {
+        if (path != null) {
+            try {
+                Files.deleteIfExists(path);
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
+    private static String truncate(String val, int max) {
+        if (val == null) return "";
+        String trimmed = val.trim();
+        return trimmed.length() <= max ? trimmed : trimmed.substring(0, max - 3) + "...";
+    }
+}

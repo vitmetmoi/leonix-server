@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.RestClientResponseException;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.time.LocalDateTime;
@@ -180,6 +181,10 @@ public class AiGatewayServiceImpl implements AiGatewayService {
 
         int attempts = 0;
         List<String> errors = new ArrayList<>();
+        AiUpstreamEndpoint lastAttempted = null;
+        String lastEndpointUrl = null;
+        String lastRenderedBody = null;
+        String lastRawResponse = null;
 
         for (AiUpstreamEndpoint upstream : upstreams) {
             attempts++;
@@ -188,6 +193,10 @@ public class AiGatewayServiceImpl implements AiGatewayService {
             try {
                 // Resolve the final dispatch URL (body/headers are interpolated inside the HTTP util)
                 String interpolatedUrl = interpolate(upstream.getEndpointUrl(), params);
+                lastAttempted = upstream;
+                lastEndpointUrl = interpolatedUrl;
+                lastRenderedBody = upstreamHttpUtil.renderRequestBody(upstream, params);
+                lastRawResponse = null;
 
                 // Check circuit breaker
                 if ("SUSPENDED".equalsIgnoreCase(upstream.getHealthStatus()) && upstream.getConsecutiveFailures() > 5) {
@@ -222,6 +231,7 @@ public class AiGatewayServiceImpl implements AiGatewayService {
                         .success(true)
                         .upstreamName(upstream.getName())
                         .endpointUrl(interpolatedUrl)
+                        .renderedRequestBody(lastRenderedBody)
                         .priorityUsed(upstream.getPriority())
                         .workerTaskId(workerTaskId != null ? workerTaskId : "task_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12))
                         .attemptsCount(attempts)
@@ -238,6 +248,9 @@ public class AiGatewayServiceImpl implements AiGatewayService {
 
             } catch (Exception e) {
                 log.error("Failed calling upstream '{}': {}. Falling back to next upstream...", upstream.getName(), e.getMessage());
+                if (e instanceof RestClientResponseException rce) {
+                    lastRawResponse = rce.getResponseBodyAsString();
+                }
                 errors.add(upstream.getName() + " -> " + e.getMessage());
 
                 upstream.setConsecutiveFailures(upstream.getConsecutiveFailures() + 1);
@@ -252,6 +265,11 @@ public class AiGatewayServiceImpl implements AiGatewayService {
 
         return UpstreamExecutionResult.builder()
                 .success(false)
+                .upstreamName(lastAttempted != null ? lastAttempted.getName() : null)
+                .upstreamEndpointId(lastAttempted != null ? lastAttempted.getId() : null)
+                .endpointUrl(lastEndpointUrl)
+                .renderedRequestBody(lastRenderedBody)
+                .rawResponse(lastRawResponse)
                 .errorMessage("All " + attempts + " upstreams in fallback chain failed: " + String.join("; ", errors))
                 .attemptsCount(attempts)
                 .build();

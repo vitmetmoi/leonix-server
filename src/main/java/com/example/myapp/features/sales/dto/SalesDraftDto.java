@@ -27,6 +27,7 @@ public class SalesDraftDto {
     private Integer sceneCount;
     private String voiceId;
     private Map<String, Object> musicTrack;
+    private Double bgmVolume;
     private String modelId;
     private String duration;
     private String resolution;

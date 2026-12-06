@@ -74,6 +74,30 @@ public class SalesController {
         ));
     }
 
+    @PostMapping("/storyboards/{uuid}/mix-audio")
+    public ResponseEntity<ApiResponse<SalesStoryboardResponse>> mixAudio(
+            @PathVariable String uuid,
+            @RequestBody(required = false) MixSalesAudioRequest request
+    ) {
+        User user = authService.getCurrentUser();
+        return ResponseEntity.ok(ApiResponse.success(
+                "Đã cập nhật nhạc nền cho video",
+                salesService.mixAudio(user, uuid, request)
+        ));
+    }
+
+    @PostMapping("/storyboards/{uuid}/export-final")
+    public ResponseEntity<ApiResponse<SalesStoryboardResponse>> exportFinalVideo(
+            @PathVariable String uuid,
+            @RequestBody(required = false) ExportSalesFinalRequest request
+    ) {
+        User user = authService.getCurrentUser();
+        return ResponseEntity.ok(ApiResponse.success(
+                "Đã xử lý xuất video hoàn chỉnh",
+                salesService.exportFinalVideo(user, uuid, request)
+        ));
+    }
+
     @GetMapping("/queue")
     public ResponseEntity<ApiResponse<List<SalesStoryboardResponse>>> getQueue(
             @RequestParam(defaultValue = "20") int limit

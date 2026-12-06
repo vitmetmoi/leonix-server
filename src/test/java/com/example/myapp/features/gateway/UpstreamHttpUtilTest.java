@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
@@ -132,5 +132,40 @@ class UpstreamHttpUtilTest {
         assertFalse(result.isAsynchronous());
         assertEquals(100, result.getProgress());
         assertEquals("https://api.jencastudio.com/media/images/12/9f3c.png", result.getOutputUrl());
+    }
+
+    @Test
+    void retriesOnceOnTransientUnexpectedEofDuringDispatch() throws Exception {
+        RestTemplate restTemplate = mock(RestTemplate.class);
+        UpstreamHttpUtil util = new UpstreamHttpUtil(restTemplate);
+
+        AiUpstreamEndpoint endpoint = AiUpstreamEndpoint.builder()
+                .id(9L)
+                .name("Jenca Video Node")
+                .httpMethod("POST")
+                .endpointUrl("https://api.jencastudio.com/v1/jobs")
+                .headersTemplate("{\"Authorization\":\"Bearer {{API_KEY}}\",\"Content-Type\":\"application/json\"}")
+                .requestBodyTemplate("{\"model\":\"{{MODEL}}\",\"prompt\":\"{{PROMPT}}\"}")
+                .responseMapping("{\"job_id\":\"jobId\"}")
+                .apiKeyEncrypted("sk-test")
+                .build();
+
+        when(restTemplate.exchange(
+                eq("https://api.jencastudio.com/v1/jobs"),
+                eq(HttpMethod.POST),
+                any(),
+                eq(String.class)
+        ))
+                .thenThrow(new org.springframework.web.client.ResourceAccessException(
+                        "I/O error on POST request",
+                        new java.net.SocketException("Unexpected end of file from server")
+                ))
+                .thenReturn(org.springframework.http.ResponseEntity.status(201).body("{\"jobId\":2026,\"cost\":630}"));
+
+        Map<String, Object> params = Map.of("MODEL", "xai/grok-imagine-video", "PROMPT", "Hello \"world\"");
+        JsonNode root = util.executeCall(endpoint, params);
+
+        assertEquals("2026", util.resolveMapping(endpoint, root, "job_id"));
+        assertTrue(util.renderRequestBody(endpoint, params).contains("\\\"world\\\""));
     }
 }
