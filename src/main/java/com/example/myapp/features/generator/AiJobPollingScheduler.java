@@ -10,11 +10,10 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Collections;
+import java.net.URI;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.net.URI;
 
 /** Polls asynchronous upstream AI jobs and transitions them to terminal states. */
 @Component
@@ -27,7 +26,7 @@ public class AiJobPollingScheduler {
     private final UpstreamHttpUtil upstreamHttpUtil;
     private final AiJobService aiJobService;
 
-    @Scheduled(fixedDelayString = "${app.ai-job.poll-interval-ms:10000}")
+    @Scheduled(fixedDelayString = "${app.ai-job.poll-interval-ms:4000}")
     @Transactional
     public void pollActiveJobs() {
         List<AiJob> jobs = aiJobRepository.findByStatusInAndWorkerTaskIdIsNotNull(
@@ -40,6 +39,22 @@ public class AiJobPollingScheduler {
                 log.warn("Polling failed for job {}: {}", job.getJobUuid(), ex.getMessage());
             }
         }
+    }
+
+    /** Poll a single queued/processing job immediately (used by synchronous TTS callers). */
+    @Transactional
+    public void pollJobByUuid(String jobUuid) {
+        if (jobUuid == null || jobUuid.isBlank()) {
+            return;
+        }
+        AiJob job = aiJobRepository.findByJobUuid(jobUuid).orElse(null);
+        if (job == null) {
+            return;
+        }
+        if (!"QUEUED".equals(job.getStatus()) && !"PROCESSING".equals(job.getStatus())) {
+            return;
+        }
+        pollOne(job);
     }
 
     private void pollOne(AiJob job) {
@@ -62,6 +77,14 @@ public class AiJobPollingScheduler {
         String status = upstreamHttpUtil.resolvePollMapping(endpoint, root, "status");
         String outputUrl = upstreamHttpUtil.resolvePollMapping(endpoint, root, "output_url");
         String progressRaw = upstreamHttpUtil.resolvePollMapping(endpoint, root, "progress");
+        String transcriptSrt = resolveOptionalText(endpoint, root, "transcript_srt", "transcriptSrt");
+        String errorText = resolveOptionalText(endpoint, root, "error", "error");
+        String expiredText = resolveOptionalText(endpoint, root, "expired", "expired");
+
+        if (transcriptSrt != null && !transcriptSrt.isBlank()) {
+            job.setTranscriptSrt(transcriptSrt);
+        }
+
         Integer progress = parseInt(progressRaw);
         if (progress != null) {
             job.setProgress(Math.max(0, Math.min(100, progress)));
@@ -69,10 +92,21 @@ public class AiJobPollingScheduler {
         }
 
         if (isFailure(status)) {
-            aiJobService.finalizeFailedJob(job.getId(), "Upstream returned status: " + status);
+            String reason = (errorText != null && !errorText.isBlank())
+                    ? errorText
+                    : "Upstream returned status: " + status;
+            aiJobService.finalizeFailedJob(job.getId(), reason);
         } else if (isComplete(status)) {
+            if ("true".equalsIgnoreCase(expiredText)) {
+                aiJobService.finalizeFailedJob(job.getId(), "Upstream output media expired before download.");
+                return;
+            }
             if (outputUrl != null && !outputUrl.isBlank()) {
                 outputUrl = normalizeOutputUrl(outputUrl, endpoint.getEndpointUrl());
+                if (transcriptSrt != null && !transcriptSrt.isBlank()) {
+                    job.setTranscriptSrt(transcriptSrt);
+                    aiJobRepository.save(job);
+                }
                 aiJobService.finalizeCompletedJob(job.getId(), outputUrl);
             } else {
                 log.debug("Job {} reports completion without output URL; waiting for next poll", job.getJobUuid());
@@ -81,6 +115,20 @@ public class AiJobPollingScheduler {
             job.setStatus("PROCESSING");
             aiJobRepository.save(job);
         }
+    }
+
+    private String resolveOptionalText(AiUpstreamEndpoint endpoint, JsonNode root, String mappingKey, String jobFallbackField) {
+        String mapped = upstreamHttpUtil.resolvePollMapping(endpoint, root, mappingKey);
+        if (mapped != null && !mapped.isBlank()) {
+            return mapped;
+        }
+        if (root != null && root.has("job") && root.get("job").isObject()) {
+            JsonNode n = root.get("job").get(jobFallbackField);
+            if (n != null && !n.isNull()) {
+                return n.isTextual() ? n.asText() : n.toString();
+            }
+        }
+        return null;
     }
 
     private String normalizeOutputUrl(String outputUrl, String endpointUrl) {

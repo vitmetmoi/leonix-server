@@ -168,4 +168,116 @@ class UpstreamHttpUtilTest {
         assertEquals("2026", util.resolveMapping(endpoint, root, "job_id"));
         assertTrue(util.renderRequestBody(endpoint, params).contains("\\\"world\\\""));
     }
+
+    @Test
+    void dispatchesAndPollsJencaVoiceTtsAsync202Workflow() throws Exception {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer mockServer = MockRestServiceServer.createServer(restTemplate);
+        UpstreamHttpUtil util = new UpstreamHttpUtil(restTemplate);
+
+        AiModelRepository modelRepo = mock(AiModelRepository.class);
+        AiCapabilityRepository capRepo = mock(AiCapabilityRepository.class);
+        AiUpstreamEndpointRepository endpointRepo = mock(AiUpstreamEndpointRepository.class);
+        AiModelPricingRepository pricingRepo = mock(AiModelPricingRepository.class);
+        AiGatewayServiceImpl gateway = new AiGatewayServiceImpl(modelRepo, capRepo, endpointRepo, pricingRepo, util);
+
+        AiDispatchGroup group = AiDispatchGroup.builder().id(8L).groupCode("dg-jenca-voice").name("Jenca Voice").build();
+        AiModel model = AiModel.builder().id("elevenlabs/multilingual-v2").name("ElevenLabs v2").provider("elevenlabs").serviceType("VOICE").build();
+        AiCapability cap = AiCapability.builder().id(12L).model(model).capabilityCode("tts").dispatchGroup(group).isActive(true).build();
+
+        AiUpstreamEndpoint endpoint = AiUpstreamEndpoint.builder()
+                .id(31L)
+                .dispatchGroup(group)
+                .name("Jenca Studio Voice API (POST /v1/voice/tts)")
+                .priority(1)
+                .weight(100)
+                .httpMethod("POST")
+                .endpointUrl("https://api.jencastudio.com/v1/voice/tts")
+                .pollingUrlTemplate("https://api.jencastudio.com/v1/voice/tts/{task_id}")
+                .apiKeyEncrypted("jenca_sk_voice_123")
+                .headersTemplate("{\"Authorization\":\"Bearer {{API_KEY}}\",\"Content-Type\":\"application/json\"}")
+                .requestBodyTemplate("{\"provider\":\"{{PROVIDER}}\",\"modelId\":\"{{MODEL_ID}}\",\"text\":\"{{TEXT}}\",\"voiceId\":\"{{VOICE_ID}}\",\"languageCode\":\"{{LANGUAGE_CODE}}\",\"exportTranscript\":{{EXPORT_SRT}}}")
+                .responseMapping("{\"job_id\":\"job.id\",\"status\":\"job.status\",\"output_url\":\"job.audioUrl\",\"progress\":\"job.progress\",\"transcript_srt\":\"job.transcriptSrt\",\"error\":\"job.error\"}")
+                .pollResponseMapping("{\"status\":\"job.status\",\"output_url\":\"job.audioUrl\",\"progress\":\"job.progress\",\"transcript_srt\":\"job.transcriptSrt\",\"error\":\"job.error\"}")
+                .isActive(true)
+                .healthStatus("HEALTHY")
+                .consecutiveFailures(0)
+                .build();
+
+        when(capRepo.findByModelIdAndCapabilityCodeAndIsActiveTrue("elevenlabs/multilingual-v2", "tts"))
+                .thenReturn(Optional.of(cap));
+        when(endpointRepo.findByDispatchGroupIdAndIsActiveTrueOrderByPriorityAsc(8L))
+                .thenReturn(List.of(endpoint));
+        when(endpointRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        mockServer.expect(requestTo("https://api.jencastudio.com/v1/voice/tts"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Authorization", "Bearer jenca_sk_voice_123"))
+                .andExpect(content().json("""
+                        {
+                          "provider": "elevenlabs",
+                          "modelId": "eleven_multilingual_v2",
+                          "text": "Xin chào!",
+                          "voiceId": "VOICE_ID",
+                          "languageCode": "vi",
+                          "exportTranscript": true
+                        }
+                        """, true))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators
+                        .withStatus(org.springframework.http.HttpStatus.ACCEPTED)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("""
+                                {
+                                  "job": {
+                                    "id": 123,
+                                    "provider": "elevenlabs",
+                                    "modelId": "eleven_multilingual_v2",
+                                    "status": "pending",
+                                    "progress": 5,
+                                    "audioUrl": null,
+                                    "expired": false,
+                                    "transcriptSrt": null
+                                  }
+                                }
+                                """));
+
+        mockServer.expect(requestTo("https://api.jencastudio.com/v1/voice/tts/123"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("Authorization", "Bearer jenca_sk_voice_123"))
+                .andRespond(withSuccess("""
+                        {
+                          "job": {
+                            "id": 123,
+                            "status": "completed",
+                            "progress": 100,
+                            "audioUrl": "https://api.jencastudio.com/media/voice/12/123.mp3",
+                            "expired": false,
+                            "transcriptSrt": "1\\n00:00:00,000 --> 00:00:01,500\\nXin chào!"
+                          }
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        String resolvedProvider = VoiceModelHelper.resolveVoiceProvider(model, null);
+        String resolvedModelId = VoiceModelHelper.resolveUpstreamVoiceModelId(model.getId(), resolvedProvider);
+        Map<String, Object> params = Map.of(
+                "PROVIDER", resolvedProvider,
+                "MODEL_ID", resolvedModelId,
+                "TEXT", "Xin chào!",
+                "VOICE_ID", "VOICE_ID",
+                "LANGUAGE_CODE", "vi",
+                "EXPORT_SRT", true
+        );
+
+        UpstreamExecutionResult dispatchRes = gateway.dispatchWithFallback("elevenlabs/multilingual-v2", "tts", params);
+        assertTrue(dispatchRes.isSuccess());
+        assertTrue(dispatchRes.isAsynchronous());
+        assertEquals("123", dispatchRes.getWorkerTaskId());
+
+        JsonNode pollRoot = util.executePoll(endpoint, dispatchRes.getWorkerTaskId(), Map.of("task_id", "123"));
+        assertEquals("completed", util.resolvePollMapping(endpoint, pollRoot, "status"));
+        assertEquals("https://api.jencastudio.com/media/voice/12/123.mp3", util.resolvePollMapping(endpoint, pollRoot, "output_url"));
+        assertEquals("100", util.resolvePollMapping(endpoint, pollRoot, "progress"));
+        assertTrue(util.resolvePollMapping(endpoint, pollRoot, "transcript_srt").contains("Xin chào!"));
+        mockServer.verify();
+    }
 }

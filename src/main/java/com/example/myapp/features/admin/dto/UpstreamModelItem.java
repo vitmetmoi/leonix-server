@@ -15,6 +15,7 @@ import lombok.NoArgsConstructor;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class UpstreamModelItem {
 
+    @JsonAlias({"id", "model_id", "modelId"})
     private String id;
 
     private String name;

@@ -71,6 +71,9 @@ public class AiJob {
     @Column(name = "output_media_url", length = 500)
     private String outputMediaUrl;
 
+    @Column(name = "transcript_srt", columnDefinition = "TEXT")
+    private String transcriptSrt;
+
     @Column(name = "error_message", columnDefinition = "TEXT")
     private String errorMessage;
 

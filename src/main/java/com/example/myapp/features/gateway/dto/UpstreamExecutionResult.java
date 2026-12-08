@@ -16,6 +16,7 @@ public class UpstreamExecutionResult {
     private int priorityUsed;
     private String workerTaskId;
     private String outputUrl;
+    private String transcriptSrt;
     private String rawResponse;
     private String renderedRequestBody;
     private String errorMessage;

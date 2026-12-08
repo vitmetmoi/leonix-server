@@ -208,10 +208,26 @@ public class AiGatewayServiceImpl implements AiGatewayService {
                 JsonNode respRoot = upstreamHttpUtil.executeCall(upstream, params);
                 String workerTaskId = upstreamHttpUtil.resolveMapping(upstream, respRoot, "job_id");
                 String status = upstreamHttpUtil.resolveMapping(upstream, respRoot, "status");
+                String upstreamError = upstreamHttpUtil.resolveMapping(upstream, respRoot, "error");
+                String transcriptSrt = upstreamHttpUtil.resolveMapping(upstream, respRoot, "transcript_srt");
+                String progressRaw = upstreamHttpUtil.resolveMapping(upstream, respRoot, "progress");
+                Integer initialProgress = parseNullableInt(progressRaw);
                 String outputUrl = normalizeOutputUrl(
                         upstreamHttpUtil.resolveMapping(upstream, respRoot, "output_url"),
                         interpolatedUrl
                 );
+
+                boolean isFailed = status != null
+                        && (status.equalsIgnoreCase("FAILED") || status.equalsIgnoreCase("FAILURE")
+                            || status.equalsIgnoreCase("ERROR") || status.equalsIgnoreCase("CANCELLED")
+                            || status.equalsIgnoreCase("CANCELED"));
+                if (isFailed) {
+                    throw new IllegalStateException(
+                            upstreamError != null && !upstreamError.isBlank()
+                                    ? upstreamError
+                                    : "Upstream returned failure status: " + status
+                    );
+                }
 
                 boolean hasOutput = outputUrl != null && !outputUrl.isBlank();
                 boolean explicitCompleted = status != null
@@ -239,6 +255,8 @@ public class AiGatewayServiceImpl implements AiGatewayService {
                         .pollingUrlTemplate(upstream.getPollingUrlTemplate())
                         .responseMapping(upstream.getResponseMapping())
                         .status(completedNow && status == null ? "COMPLETED" : status)
+                        .progress(completedNow && hasOutput ? 100 : initialProgress)
+                        .transcriptSrt(transcriptSrt)
                         .asynchronous(!completedNow);
 
                 if (completedNow && hasOutput) {
@@ -305,6 +323,15 @@ public class AiGatewayServiceImpl implements AiGatewayService {
             return new URI(base.getScheme(), base.getAuthority(), path, null, null).toString();
         } catch (Exception ex) {
             return outputUrl;
+        }
+    }
+
+    private Integer parseNullableInt(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            return (int) Double.parseDouble(value.replace("%", "").trim());
+        } catch (NumberFormatException ex) {
+            return null;
         }
     }
 

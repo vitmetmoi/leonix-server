@@ -56,6 +56,21 @@ public class VoiceCatalogDto {
         private String age;
         private String category;
         private String tag;
+        private String previewUrl;
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class VoiceListResponse {
+        private String provider;
+        private String source; // upstream | builtin
+        private List<VoicePresetDto> voices;
+        private boolean hasMore;
+        private int total;
+        private int page;
+        private int pageSize;
     }
 
     @Data

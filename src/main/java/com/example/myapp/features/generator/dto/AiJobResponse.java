@@ -27,6 +27,7 @@ public class AiJobResponse {
     private BigDecimal costCredits;
     private String outputMediaUrl;
     private String outputUrl;
+    private String transcriptSrt;
     private String errorMessage;
     private Long projectId;
     private String projectName;

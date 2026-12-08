@@ -644,12 +644,17 @@ public class AdminServiceImpl implements AdminService {
             if (!seenModelIds.add(cleanId)) {
                 continue;
             }
+            if ((item.getType() == null || item.getType().isBlank())
+                    && (VoiceModelHelper.isVoiceProvider(item.getProvider())
+                    || uri.toString().toLowerCase(Locale.ROOT).contains("/v1/voice/"))) {
+                item.setType("VOICE");
+            }
             if (existingIds.contains(cleanId)) {
                 existingModelsCount++;
             } else {
                 newModelsCount++;
             }
-            String normalizedType = normalizeServiceType(item.getType(), "IMAGE");
+            String normalizedType = normalizeServiceType(item.getType(), VoiceModelHelper.isVoiceProvider(item.getProvider()) ? "VOICE" : "IMAGE");
             modelsByType.merge(normalizedType, 1, Integer::sum);
         }
 
@@ -743,8 +748,12 @@ public class AdminServiceImpl implements AdminService {
             }
 
             entity.setName(truncate(trimOrDefault(item.getName(), modelId), 150));
-            entity.setProvider(truncate(deriveProvider(modelId, item.getProvider(), defaultProvider), 50));
-            entity.setServiceType(truncate(normalizeServiceType(item.getType(), entity.getServiceType() != null ? entity.getServiceType() : "IMAGE"), 20));
+            String resolvedProvider = deriveProvider(modelId, item.getProvider(), defaultProvider);
+            entity.setProvider(truncate(resolvedProvider, 50));
+            String fallbackType = entity.getServiceType() != null
+                    ? entity.getServiceType()
+                    : (VoiceModelHelper.isVoiceProvider(resolvedProvider) ? "VOICE" : "IMAGE");
+            entity.setServiceType(truncate(normalizeServiceType(item.getType(), fallbackType), 20));
             entity.setCapabilities(serializeCaps(item.getCaps(), entity.getCapabilities() != null ? entity.getCapabilities() : "{}"));
             String upstreamAvatar = trimOrNull(item.getAvatarUrl());
             if (upstreamAvatar != null) {

@@ -5,6 +5,7 @@ import com.example.myapp.features.auth.User;
 import com.example.myapp.features.gateway.AiGatewayService;
 import com.example.myapp.features.gateway.AiModel;
 import com.example.myapp.features.gateway.AiModelRepository;
+import com.example.myapp.features.gateway.VoiceModelHelper;
 import com.example.myapp.features.gateway.dto.UpstreamExecutionResult;
 import com.example.myapp.features.generator.dto.*;
 import com.example.myapp.features.library.MediaAsset;
@@ -196,7 +197,10 @@ public class AiJobServiceImpl implements AiJobService {
         String jobUuid = "job_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         log.info("Creating voice job {} for user {}", jobUuid, user.getEmail());
 
-        AiModel model = getOrRegisterModel(request.getModel(), "VOICE", "elevenlabs");
+        String defaultProvider = (request.getProvider() != null && !request.getProvider().isBlank())
+                ? request.getProvider().trim().toLowerCase(Locale.ROOT)
+                : "elevenlabs";
+        AiModel model = getOrRegisterModel(request.getModel(), "VOICE", defaultProvider);
         Project project = getProjectIfPresent(request.getProjectId(), user);
 
         int charCount = request.getText() != null ? request.getText().length() : 0;
@@ -218,16 +222,13 @@ public class AiJobServiceImpl implements AiJobService {
                 .params(String.format("{\"voiceId\":\"%s\",\"language\":\"%s\",\"speed\":%s,\"exportSrt\":%s}",
                         request.getVoiceId(), request.getLanguage(), request.getSpeed(), request.getExportSrt()))
                 .status("PROCESSING")
-                .progress(50)
+                .progress(20)
                 .costCredits(baseCost)
                 .build();
 
         AiJob savedJob = aiJobRepository.save(job);
 
-        Map<String, Object> dispatchParams = new HashMap<>();
-        dispatchParams.put("text", request.getText());
-        dispatchParams.put("voiceId", request.getVoiceId());
-        dispatchParams.put("language", request.getLanguage());
+        Map<String, Object> dispatchParams = buildVoiceDispatchParams(model, request);
 
         UpstreamExecutionResult dispatchResult = aiGatewayService.dispatchWithFallback(
                 model.getId(), "tts", dispatchParams);
@@ -236,20 +237,24 @@ public class AiJobServiceImpl implements AiJobService {
             return handleDispatchFailure(savedJob, user, baseCost, dispatchParams, dispatchResult);
         }
 
+        savedJob.setWorkerTaskId(dispatchResult.getWorkerTaskId());
+        savedJob.setUpstreamEndpointId(dispatchResult.getUpstreamEndpointId());
+        if (dispatchResult.getTranscriptSrt() != null && !dispatchResult.getTranscriptSrt().isBlank()) {
+            savedJob.setTranscriptSrt(dispatchResult.getTranscriptSrt());
+        }
+
+        if (dispatchResult.isAsynchronous()) {
+            savedJob.setStatus("PROCESSING");
+            savedJob.setProgress(dispatchResult.getProgress() != null ? dispatchResult.getProgress() : 10);
+            aiJobRepository.save(savedJob);
+            log.info("Voice job {} is asynchronous (upstream '{}'), awaiting polling", jobUuid, dispatchResult.getUpstreamName());
+            return mapToJobResponse(savedJob);
+        }
+
         String outputUrl = (dispatchResult.getOutputUrl() != null && !dispatchResult.getOutputUrl().isBlank())
                 ? dispatchResult.getOutputUrl()
                 : "/uploads/media/audio_" + jobUuid + ".mp3";
-
-        savedJob.setStatus("COMPLETED");
-        savedJob.setProgress(100);
-        savedJob.setOutputMediaUrl(outputUrl);
-        savedJob.setWorkerTaskId(dispatchResult.getWorkerTaskId());
-        savedJob.setFinishedAt(LocalDateTime.now());
-        aiJobRepository.save(savedJob);
-
-        walletService.settleCredits(user, baseCost, jobUuid);
-        createMediaAsset(user, project, savedJob, "AUDIO", outputUrl, request.getText());
-
+        completeJob(savedJob, user, project, "VOICE", outputUrl, request.getText());
         return mapToJobResponse(savedJob);
     }
 
@@ -474,6 +479,61 @@ public class AiJobServiceImpl implements AiJobService {
         return params;
     }
 
+    private Map<String, Object> buildVoiceDispatchParams(AiModel model, CreateVoiceJobRequest request) {
+        Map<String, Object> params = new HashMap<>();
+        String resolvedProvider = VoiceModelHelper.resolveVoiceProvider(model, request.getProvider());
+        String upstreamModelId = VoiceModelHelper.resolveUpstreamVoiceModelId(model.getId(), resolvedProvider);
+        String safeText = request.getText() != null ? request.getText() : "";
+        String safeVoiceId = request.getVoiceId() != null ? request.getVoiceId().trim() : "";
+        String safeLang = (request.getLanguage() != null && !request.getLanguage().isBlank())
+                ? request.getLanguage().trim()
+                : "vi";
+        boolean exportTranscript = Boolean.TRUE.equals(request.getExportSrt());
+        double safeSpeed = request.getSpeed() != null ? request.getSpeed() : 1.0;
+        double safePitch = request.getPitch() != null ? request.getPitch() : 0.0;
+        String safeEmotion = request.getEmotion() != null ? request.getEmotion().trim() : "";
+        String safeName = request.getName() != null ? request.getName().trim() : "";
+
+        Map<String, Object> settings = new LinkedHashMap<>();
+        if (request.getVoiceSettings() != null) {
+            settings.putAll(request.getVoiceSettings());
+        } else if (Math.abs(safeSpeed - 1.0) > 0.001) {
+            settings.put("speed", safeSpeed);
+        }
+
+        params.put("model", model.getId());
+        params.put("MODEL", model.getId());
+        params.put("modelId", upstreamModelId);
+        params.put("MODEL_ID", upstreamModelId);
+        params.put("provider", resolvedProvider);
+        params.put("PROVIDER", resolvedProvider);
+        params.put("text", safeText);
+        params.put("TEXT", safeText);
+        params.put("prompt", safeText);
+        params.put("PROMPT", safeText);
+        params.put("voiceId", safeVoiceId);
+        params.put("VOICE_ID", safeVoiceId);
+        params.put("language", safeLang);
+        params.put("LANGUAGE", safeLang);
+        params.put("languageCode", safeLang);
+        params.put("LANGUAGE_CODE", safeLang);
+        params.put("exportTranscript", exportTranscript);
+        params.put("EXPORT_TRANSCRIPT", exportTranscript);
+        params.put("exportSrt", exportTranscript);
+        params.put("EXPORT_SRT", exportTranscript);
+        params.put("speed", safeSpeed);
+        params.put("SPEED", safeSpeed);
+        params.put("pitch", safePitch);
+        params.put("PITCH", safePitch);
+        params.put("emotion", safeEmotion);
+        params.put("EMOTION", safeEmotion);
+        params.put("name", safeName);
+        params.put("NAME", safeName);
+        params.put("voiceSettings", settings);
+        params.put("VOICE_SETTINGS", settings);
+        return params;
+    }
+
     private Project getProjectIfPresent(Long projectId, User user) {
         if (projectId == null) return null;
         return projectRepository.findByIdAndUserId(projectId, user.getId()).orElse(null);
@@ -504,6 +564,7 @@ public class AiJobServiceImpl implements AiJobService {
                 .costCredits(job.getCostCredits())
                 .outputMediaUrl(outputMedia)
                 .outputUrl(outputMedia)
+                .transcriptSrt(job.getTranscriptSrt())
                 .errorMessage(job.getErrorMessage())
                 .projectId(job.getProject() != null ? job.getProject().getId() : null)
                 .projectName(job.getProject() != null ? job.getProject().getName() : null)
