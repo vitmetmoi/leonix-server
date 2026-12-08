@@ -273,4 +273,45 @@ public class AdminController {
         adminService.deletePricing(id);
         return ResponseEntity.ok(ApiResponse.success("Đã xóa cấu hình đơn giá thành công", null));
     }
+
+    // ---- AI Providers Management ----
+    @GetMapping("/providers")
+    public ResponseEntity<ApiResponse<List<AdminProviderResponse>>> listProviders(
+            @RequestParam(required = false) String serviceType
+    ) {
+        return ResponseEntity.ok(ApiResponse.success(adminService.listProviders(serviceType)));
+    }
+
+    @PostMapping("/providers")
+    public ResponseEntity<ApiResponse<AdminProviderResponse>> saveProvider(
+            @Valid @RequestBody AdminProviderRequest request
+    ) {
+        return ResponseEntity.ok(ApiResponse.success("Đã lưu nhà cung cấp AI", adminService.saveProvider(request)));
+    }
+
+    @PutMapping("/providers/{id}")
+    public ResponseEntity<ApiResponse<AdminProviderResponse>> updateProvider(
+            @PathVariable String id,
+            @Valid @RequestBody AdminProviderRequest request
+    ) {
+        request.setId(id);
+        return ResponseEntity.ok(ApiResponse.success("Đã cập nhật nhà cung cấp AI", adminService.saveProvider(request)));
+    }
+
+    @PostMapping("/providers/bulk-update")
+    public ResponseEntity<ApiResponse<Map<String, Integer>>> bulkUpdateProviders(
+            @Valid @RequestBody AdminBulkUpdateProvidersRequest request
+    ) {
+        int updated = adminService.bulkUpdateProviders(request);
+        return ResponseEntity.ok(ApiResponse.success(
+                "Cập nhật hàng loạt nhà cung cấp thành công",
+                Map.of("providersUpdated", updated)
+        ));
+    }
+
+    @DeleteMapping("/providers/{id}")
+    public ResponseEntity<ApiResponse<Void>> deleteProvider(@PathVariable String id) {
+        adminService.deleteProvider(id);
+        return ResponseEntity.ok(ApiResponse.success("Đã xóa nhà cung cấp AI", null));
+    }
 }

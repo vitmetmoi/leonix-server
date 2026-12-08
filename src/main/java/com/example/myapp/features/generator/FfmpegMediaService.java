@@ -850,33 +850,13 @@ public class FfmpegMediaService {
                     ? ensureMusicCached(musicUrl, trackId)
                     : null;
 
-            List<Path> voicePaths = new ArrayList<>();
-            if (audioUrls != null) {
-                for (String aUrl : audioUrls) {
-                    Path localAudio = resolveLocalUploadPath(aUrl);
-                    if (localAudio != null && Files.isRegularFile(localAudio)) {
-                        voicePaths.add(localAudio);
-                    }
-                }
-            }
-
+            List<Path> voicePaths = collectLocalAudioPaths(audioUrls);
             if (voicePaths.size() == 1) {
                 tmpVoiceConcat = voicePaths.get(0);
             } else if (voicePaths.size() > 1) {
                 tmpConcatAudioList = mediaDir.resolve(".tmp_alist_" + suffix + ".txt");
                 Path builtVoice = mediaDir.resolve(".tmp_vconcat_" + suffix + ".m4a");
-                StringBuilder sb = new StringBuilder();
-                for (Path vp : voicePaths) {
-                    String esc = vp.toAbsolutePath().normalize().toString().replace('\\', '/').replace("'", "'\\''");
-                    sb.append("file '").append(esc).append("'\n");
-                }
-                Files.writeString(tmpConcatAudioList, sb.toString(), StandardCharsets.UTF_8);
-                CommandResult acRes = commandRunner.run(List.of(
-                        resolveFfmpegBinary(), "-y", "-hide_banner", "-loglevel", "error",
-                        "-f", "concat", "-safe", "0", "-i", tmpConcatAudioList.toString(),
-                        "-c:a", "aac", "-b:a", "192k", builtVoice.toString()
-                ), timeoutSeconds);
-                if (acRes.exitCode() == 0 && Files.isRegularFile(builtVoice)) {
+                if (concatLocalAudioPaths(voicePaths, tmpConcatAudioList, builtVoice)) {
                     tmpVoiceConcat = builtVoice;
                 }
             }
@@ -992,6 +972,194 @@ public class FfmpegMediaService {
             if (tmpVoiceConcat != null && tmpVoiceConcat.getFileName().toString().startsWith(".tmp_vconcat_")) {
                 deleteQuietly(tmpVoiceConcat);
             }
+        }
+    }
+
+    /**
+     * Merges ordered dialogue speech segments into a single MP3 under uploads/media/,
+     * inserting an optional pause between speakers.
+     */
+    public MixOutcome mergeDialogueAudio(List<String> audioUrls, double pauseSeconds, String outputStem) {
+        if (!ffmpegEnabled || !isAvailable()) {
+            return MixOutcome.fail("FFmpeg chưa sẵn sàng trên máy chủ");
+        }
+        List<Path> paths = collectLocalAudioPaths(audioUrls);
+        if (paths.isEmpty()) {
+            return MixOutcome.fail("Chưa có đoạn thoại âm thanh hợp lệ để ghép");
+        }
+
+        Path mediaDir = getUploadRoot().resolve("media").normalize();
+        try {
+            Files.createDirectories(mediaDir);
+        } catch (IOException ex) {
+            return MixOutcome.fail("Không tạo được thư mục media: " + ex.getMessage());
+        }
+
+        String safeStem = sanitizeStem(outputStem, "dialogue");
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String outName = "dialogue_" + safeStem + "_" + suffix + ".mp3";
+        Path targetPath = mediaDir.resolve(outName);
+        Path tmpOut = mediaDir.resolve(".tmp_" + outName);
+        double clampedPause = Math.max(0.0, Math.min(5.0, Double.isFinite(pauseSeconds) ? pauseSeconds : 0.35));
+
+        try {
+            List<String> cmd = new ArrayList<>();
+            cmd.add(resolveFfmpegBinary());
+            cmd.add("-y");
+            cmd.add("-hide_banner");
+            cmd.add("-loglevel");
+            cmd.add("error");
+
+            for (Path p : paths) {
+                cmd.add("-i");
+                cmd.add(p.toString());
+            }
+
+            if (paths.size() == 1) {
+                cmd.add("-vn");
+                cmd.add("-ar");
+                cmd.add("44100");
+                cmd.add("-ac");
+                cmd.add("2");
+                cmd.add("-c:a");
+                cmd.add("libmp3lame");
+                cmd.add("-q:a");
+                cmd.add("2");
+            } else {
+                StringBuilder fc = new StringBuilder();
+                StringBuilder inputs = new StringBuilder();
+                for (int i = 0; i < paths.size(); i++) {
+                    fc.append("[").append(i).append(":a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo");
+                    if (i < paths.size() - 1 && clampedPause > 0.04) {
+                        fc.append(String.format(Locale.US, ",apad=pad_dur=%.2f", clampedPause));
+                    }
+                    fc.append("[a").append(i).append("];");
+                    inputs.append("[a").append(i).append("]");
+                }
+                fc.append(inputs).append("concat=n=").append(paths.size()).append(":v=0:a=1[aout]");
+                cmd.add("-filter_complex");
+                cmd.add(fc.toString());
+                cmd.add("-map");
+                cmd.add("[aout]");
+                cmd.add("-c:a");
+                cmd.add("libmp3lame");
+                cmd.add("-q:a");
+                cmd.add("2");
+            }
+            cmd.add(tmpOut.toString());
+
+            CommandResult res = commandRunner.run(cmd, timeoutSeconds);
+            if (res.exitCode() != 0 || !Files.isRegularFile(tmpOut) || Files.size(tmpOut) < 256) {
+                return MixOutcome.fail("FFmpeg ghép hội thoại thất bại: " + truncate(res.output(), 220));
+            }
+            Files.move(tmpOut, targetPath, StandardCopyOption.REPLACE_EXISTING);
+            return MixOutcome.ok("/uploads/media/" + outName);
+        } catch (Exception ex) {
+            log.warn("Dialogue audio merge failed: {}", ex.getMessage());
+            return MixOutcome.fail("Lỗi ghép hội thoại FFmpeg: " + ex.getMessage());
+        } finally {
+            deleteQuietly(tmpOut);
+        }
+    }
+
+    private List<Path> collectLocalAudioPaths(List<String> audioUrls) {
+        if (audioUrls == null || audioUrls.isEmpty()) {
+            return List.of();
+        }
+        List<Path> resolved = new ArrayList<>();
+        for (String url : audioUrls) {
+            if (url == null || url.isBlank()) {
+                continue;
+            }
+            Path local = resolveLocalUploadPath(url);
+            if (local != null && Files.isRegularFile(local)) {
+                try {
+                    if (Files.size(local) > 0) {
+                        resolved.add(local);
+                    }
+                } catch (IOException ignored) {
+                }
+                continue;
+            }
+            try {
+                Path cached = resolveOrCacheRemoteAudio(url);
+                if (cached != null && Files.isRegularFile(cached)) {
+                    resolved.add(cached);
+                }
+            } catch (Exception ex) {
+                log.debug("Skipping remote audio '{}' during concat: {}", url, ex.getMessage());
+            }
+        }
+        return resolved;
+    }
+
+    private boolean concatLocalAudioPaths(List<Path> voicePaths, Path concatListTmp, Path builtVoice)
+            throws IOException, InterruptedException {
+        if (voicePaths == null || voicePaths.isEmpty()) {
+            return false;
+        }
+        List<String> cmd = new ArrayList<>();
+        cmd.add(resolveFfmpegBinary());
+        cmd.add("-y");
+        cmd.add("-hide_banner");
+        cmd.add("-loglevel");
+        cmd.add("error");
+        for (Path p : voicePaths) {
+            cmd.add("-i");
+            cmd.add(p.toString());
+        }
+        StringBuilder fc = new StringBuilder();
+        StringBuilder inputs = new StringBuilder();
+        for (int i = 0; i < voicePaths.size(); i++) {
+            fc.append("[").append(i).append(":a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo[a")
+                    .append(i).append("];");
+            inputs.append("[a").append(i).append("]");
+        }
+        fc.append(inputs).append("concat=n=").append(voicePaths.size()).append(":v=0:a=1[aout]");
+        cmd.add("-filter_complex");
+        cmd.add(fc.toString());
+        cmd.add("-map");
+        cmd.add("[aout]");
+        cmd.add("-c:a");
+        cmd.add("aac");
+        cmd.add("-b:a");
+        cmd.add("192k");
+        cmd.add(builtVoice.toString());
+
+        CommandResult res = commandRunner.run(cmd, timeoutSeconds);
+        return res.exitCode() == 0 && Files.isRegularFile(builtVoice) && Files.size(builtVoice) > 256;
+    }
+
+    private Path resolveOrCacheRemoteAudio(String audioUrl) throws IOException {
+        if (audioUrl == null || audioUrl.isBlank()) {
+            return null;
+        }
+        URI uri = URI.create(audioUrl.trim());
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        if (!"https".equals(scheme) || !isSafePublicHost(uri.getHost())) {
+            throw new IllegalArgumentException("Audio URL không hợp lệ hoặc không an toàn");
+        }
+        Path audioDir = getUploadRoot().resolve("audio_cache").normalize();
+        Files.createDirectories(audioDir);
+        String key = sha256Hex(audioUrl).substring(0, 14);
+        String lower = audioUrl.toLowerCase(Locale.ROOT);
+        String ext = lower.contains(".wav") ? ".wav" : (lower.contains(".m4a") ? ".m4a" : ".mp3");
+        Path target = audioDir.resolve(key + ext);
+        if (Files.isRegularFile(target) && Files.size(target) > 256) {
+            return target;
+        }
+        ResponseEntity<byte[]> resp = restTemplate.getForEntity(uri, byte[].class);
+        byte[] bytes = resp.getBody();
+        if (!resp.getStatusCode().is2xxSuccessful() || bytes == null || bytes.length < 256) {
+            throw new IOException("Không tải được âm thanh từ URL");
+        }
+        Path tmp = audioDir.resolve(".tmp_" + key + ext);
+        try {
+            Files.write(tmp, bytes);
+            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+            return target;
+        } finally {
+            deleteQuietly(tmp);
         }
     }
 

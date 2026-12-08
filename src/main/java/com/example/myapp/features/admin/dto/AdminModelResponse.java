@@ -15,6 +15,8 @@ public class AdminModelResponse {
     private String id;
     private String name;
     private String provider;
+    private String providerName;
+    private String providerAvatarUrl;
     private String serviceType;
     private String capabilities;
     private String avatarUrl;

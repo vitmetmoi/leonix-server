@@ -5,6 +5,8 @@ import com.example.myapp.features.auth.User;
 import com.example.myapp.features.gateway.AiGatewayService;
 import com.example.myapp.features.gateway.AiModel;
 import com.example.myapp.features.gateway.AiModelRepository;
+import com.example.myapp.features.gateway.AiProvider;
+import com.example.myapp.features.gateway.AiProviderRepository;
 import com.example.myapp.features.gateway.VoiceModelHelper;
 import com.example.myapp.features.gateway.dto.UpstreamExecutionResult;
 import com.example.myapp.features.generator.dto.*;
@@ -34,6 +36,7 @@ public class AiJobServiceImpl implements AiJobService {
     private final AiJobRepository aiJobRepository;
     private final JobReferenceMediaRepository jobReferenceMediaRepository;
     private final AiModelRepository aiModelRepository;
+    private final AiProviderRepository aiProviderRepository;
     private final ProjectRepository projectRepository;
     private final WalletService walletService;
     private final AiGatewayService aiGatewayService;
@@ -417,10 +420,20 @@ public class AiJobServiceImpl implements AiJobService {
     private AiModel getOrRegisterModel(String modelId, String serviceType, String defaultProvider) {
         return aiModelRepository.findById(modelId).orElseGet(() -> {
             log.info("Registering runtime AI model catalog entry: {}", modelId);
+            String cleanProvId = (defaultProvider != null && !defaultProvider.isBlank())
+                    ? defaultProvider.trim().toLowerCase(Locale.ROOT)
+                    : "jencastudio";
+            AiProvider provEntity = aiProviderRepository.findById(cleanProvId)
+                    .orElseGet(() -> aiProviderRepository.save(AiProvider.builder()
+                            .id(cleanProvId)
+                            .name(cleanProvId)
+                            .serviceTypes(serviceType)
+                            .isActive(true)
+                            .build()));
             AiModel newModel = AiModel.builder()
                     .id(modelId)
                     .name(modelId)
-                    .provider(defaultProvider)
+                    .aiProvider(provEntity)
                     .serviceType(serviceType)
                     .isActive(true)
                     .isMaintenance(false)
@@ -482,6 +495,25 @@ public class AiJobServiceImpl implements AiJobService {
     private Map<String, Object> buildVoiceDispatchParams(AiModel model, CreateVoiceJobRequest request) {
         Map<String, Object> params = new HashMap<>();
         String resolvedProvider = VoiceModelHelper.resolveVoiceProvider(model, request.getProvider());
+        AiProvider providerEntity = model != null && model.getAiProvider() != null
+                ? model.getAiProvider()
+                : aiProviderRepository.findById(resolvedProvider).orElse(null);
+
+        double sMin = providerEntity != null && providerEntity.getSpeedMin() != null ? providerEntity.getSpeedMin() : 0.5;
+        double sMax = providerEntity != null && providerEntity.getSpeedMax() != null ? providerEntity.getSpeedMax() : 2.0;
+        double sDef = providerEntity != null && providerEntity.getSpeedDefault() != null ? providerEntity.getSpeedDefault() : 1.0;
+        String speedParamName = (providerEntity != null && providerEntity.getSpeedParamName() != null && !providerEntity.getSpeedParamName().isBlank())
+                ? providerEntity.getSpeedParamName().trim() : "speed";
+
+        boolean supportsPitch = providerEntity != null && providerEntity.getSupportsPitch() != null
+                ? providerEntity.getSupportsPitch()
+                : !"elevenlabs".equalsIgnoreCase(resolvedProvider);
+        int pMin = providerEntity != null && providerEntity.getPitchMin() != null ? providerEntity.getPitchMin() : -12;
+        int pMax = providerEntity != null && providerEntity.getPitchMax() != null ? providerEntity.getPitchMax() : 12;
+        int pDef = providerEntity != null && providerEntity.getPitchDefault() != null ? providerEntity.getPitchDefault() : 0;
+        String pitchParamName = (providerEntity != null && providerEntity.getPitchParamName() != null && !providerEntity.getPitchParamName().isBlank())
+                ? providerEntity.getPitchParamName().trim() : "pitch";
+
         String upstreamModelId = VoiceModelHelper.resolveUpstreamVoiceModelId(model.getId(), resolvedProvider);
         String safeText = request.getText() != null ? request.getText() : "";
         String safeVoiceId = request.getVoiceId() != null ? request.getVoiceId().trim() : "";
@@ -489,16 +521,27 @@ public class AiJobServiceImpl implements AiJobService {
                 ? request.getLanguage().trim()
                 : "vi";
         boolean exportTranscript = Boolean.TRUE.equals(request.getExportSrt());
-        double safeSpeed = request.getSpeed() != null ? request.getSpeed() : 1.0;
-        double safePitch = request.getPitch() != null ? request.getPitch() : 0.0;
+
+        double rawSpeed = request.getSpeed() != null ? request.getSpeed() : sDef;
+        double safeSpeed = Math.max(sMin, Math.min(sMax, rawSpeed));
+        int safePitch = supportsPitch
+                ? (int) Math.round(Math.max(pMin, Math.min(pMax, request.getPitch() != null ? request.getPitch() : pDef)))
+                : 0;
         String safeEmotion = request.getEmotion() != null ? request.getEmotion().trim() : "";
         String safeName = request.getName() != null ? request.getName().trim() : "";
 
         Map<String, Object> settings = new LinkedHashMap<>();
         if (request.getVoiceSettings() != null) {
             settings.putAll(request.getVoiceSettings());
-        } else if (Math.abs(safeSpeed - 1.0) > 0.001) {
-            settings.put("speed", safeSpeed);
+        }
+        if (Math.abs(safeSpeed - 1.0) > 0.001 || !speedParamName.equals("speed")) {
+            settings.put(speedParamName, safeSpeed);
+        }
+        if (supportsPitch && (safePitch != 0 || !pitchParamName.equals("pitch"))) {
+            settings.put(pitchParamName, safePitch);
+        }
+        if (!safeEmotion.isEmpty() && !"None".equalsIgnoreCase(safeEmotion)) {
+            settings.put("emotion", safeEmotion);
         }
 
         params.put("model", model.getId());
@@ -523,8 +566,12 @@ public class AiJobServiceImpl implements AiJobService {
         params.put("EXPORT_SRT", exportTranscript);
         params.put("speed", safeSpeed);
         params.put("SPEED", safeSpeed);
+        params.put(speedParamName, safeSpeed);
         params.put("pitch", safePitch);
         params.put("PITCH", safePitch);
+        if (supportsPitch) {
+            params.put(pitchParamName, safePitch);
+        }
         params.put("emotion", safeEmotion);
         params.put("EMOTION", safeEmotion);
         params.put("name", safeName);

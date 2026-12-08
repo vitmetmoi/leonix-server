@@ -363,6 +363,8 @@ public class AiGatewayServiceImpl implements AiGatewayService {
                 .id(model.getId())
                 .name(model.getName())
                 .provider(model.getProvider())
+                .providerName(model.getProviderName())
+                .providerAvatarUrl(model.getAiProvider() != null ? model.getAiProvider().getEffectiveAvatarUrl() : null)
                 .serviceType(model.getServiceType())
                 .capabilities(model.getCapabilities())
                 .avatarUrl(model.getAvatarUrl())

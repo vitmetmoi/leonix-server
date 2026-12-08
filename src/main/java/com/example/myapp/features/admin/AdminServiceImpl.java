@@ -7,6 +7,7 @@ import com.example.myapp.features.auth.UserRepository;
 import com.example.myapp.features.gateway.*;
 import com.example.myapp.features.generator.AiJob;
 import com.example.myapp.features.generator.AiJobRepository;
+import com.example.myapp.features.voice.AiVoiceRepository;
 import com.example.myapp.features.wallet.*;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -43,6 +44,8 @@ public class AdminServiceImpl implements AdminService {
     private final WalletTransactionRepository walletTransactionRepository;
     private final AiJobRepository aiJobRepository;
     private final AiModelRepository aiModelRepository;
+    private final AiProviderRepository aiProviderRepository;
+    private final AiVoiceRepository aiVoiceRepository;
     private final AiCapabilityRepository capabilityRepository;
     private final AiDispatchGroupRepository dispatchGroupRepository;
     private final AiUpstreamEndpointRepository upstreamEndpointRepository;
@@ -224,6 +227,8 @@ public class AdminServiceImpl implements AdminService {
                     .id(m.getId())
                     .name(m.getName())
                     .provider(m.getProvider())
+                    .providerName(m.getProviderName())
+                    .providerAvatarUrl(m.getAiProvider() != null ? m.getAiProvider().getEffectiveAvatarUrl() : null)
                     .serviceType(m.getServiceType())
                     .capabilities(m.getCapabilities())
                     .avatarUrl(m.getAvatarUrl())
@@ -248,8 +253,9 @@ public class AdminServiceImpl implements AdminService {
         AiModel model = aiModelRepository.findById(modelId).orElseGet(AiModel::new);
         model.setId(modelId);
         model.setName(request.getName().trim());
-        model.setProvider(request.getProvider().trim());
-        model.setServiceType(request.getServiceType().trim().toUpperCase());
+        String serviceType = request.getServiceType().trim().toUpperCase();
+        model.setServiceType(serviceType);
+        model.setAiProvider(resolveOrCreateProvider(request.getProvider(), serviceType));
         model.setCapabilities(request.getCapabilities() != null && !request.getCapabilities().isBlank() ? request.getCapabilities().trim() : "{}");
         if (request.getAvatarUrl() != null) {
             model.setAvatarUrl(truncateNullable(trimOrNull(request.getAvatarUrl()), 500));
@@ -718,6 +724,7 @@ public class AdminServiceImpl implements AdminService {
         int modelsSkipped = 0;
         Set<String> touchedModelIds = new LinkedHashSet<>();
         Map<String, AiModel> modelsToSaveById = new LinkedHashMap<>();
+        Map<String, AiProvider> providerCache = new LinkedHashMap<>();
 
         for (UpstreamModelItem item : incomingModels) {
             if (item == null || item.getId() == null || item.getId().isBlank()) {
@@ -749,11 +756,15 @@ public class AdminServiceImpl implements AdminService {
 
             entity.setName(truncate(trimOrDefault(item.getName(), modelId), 150));
             String resolvedProvider = deriveProvider(modelId, item.getProvider(), defaultProvider);
-            entity.setProvider(truncate(resolvedProvider, 50));
             String fallbackType = entity.getServiceType() != null
                     ? entity.getServiceType()
                     : (VoiceModelHelper.isVoiceProvider(resolvedProvider) ? "VOICE" : "IMAGE");
-            entity.setServiceType(truncate(normalizeServiceType(item.getType(), fallbackType), 20));
+            String normServiceType = truncate(normalizeServiceType(item.getType(), fallbackType), 20);
+            entity.setServiceType(normServiceType);
+            String provKey = truncate(resolvedProvider.toLowerCase(Locale.ROOT), 64);
+            AiProvider provEntity = providerCache.computeIfAbsent(
+                    provKey, k -> resolveOrCreateProvider(resolvedProvider, normServiceType));
+            entity.setAiProvider(provEntity);
             entity.setCapabilities(serializeCaps(item.getCaps(), entity.getCapabilities() != null ? entity.getCapabilities() : "{}"));
             String upstreamAvatar = trimOrNull(item.getAvatarUrl());
             if (upstreamAvatar != null) {
@@ -1265,11 +1276,11 @@ public class AdminServiceImpl implements AdminService {
                 continue;
             }
 
-            if (newProvider != null) {
-                model.setProvider(truncate(newProvider, 50));
-            }
             if (newServiceType != null) {
                 model.setServiceType(truncate(normalizeServiceType(newServiceType, model.getServiceType()), 20));
+            }
+            if (newProvider != null) {
+                model.setAiProvider(resolveOrCreateProvider(newProvider, model.getServiceType()));
             }
             if (clearAvatar) {
                 model.setAvatarUrl(null);
@@ -1715,5 +1726,244 @@ public class AdminServiceImpl implements AdminService {
         } catch (Exception ex) {
             throw new IllegalArgumentException(errorMessage + ": " + ex.getMessage());
         }
+    }
+
+    // ---- AI Providers CRUD ----
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AdminProviderResponse> listProviders(String serviceType) {
+        List<AiProvider> all = aiProviderRepository.findAllByOrderByDisplayOrderAscNameAsc();
+        List<AdminProviderResponse> result = new ArrayList<>();
+        for (AiProvider p : all) {
+            if (serviceType != null && !serviceType.isBlank() && !p.supportsServiceType(serviceType)) {
+                continue;
+            }
+            result.add(mapToProviderResponse(p));
+        }
+        return result;
+    }
+
+    @Override
+    @Transactional
+    public AdminProviderResponse saveProvider(AdminProviderRequest request) {
+        String cleanId = normalizeProviderSlug(request.getId());
+        if (cleanId.isBlank()) {
+            throw new IllegalArgumentException("Provider ID không hợp lệ");
+        }
+        AiProvider entity = aiProviderRepository.findById(cleanId).orElseGet(() -> AiProvider.builder()
+                .id(cleanId)
+                .build());
+
+        entity.setName(truncate(request.getName().trim(), 120));
+        entity.setSubtitle(truncateNullable(trimOrNull(request.getSubtitle()), 200));
+        entity.setDescription(trimOrNull(request.getDescription()));
+        entity.setLogoUrl(truncateNullable(trimOrNull(request.getLogoUrl()), 500));
+        if (request.getAvatarUrl() != null) {
+            entity.setAvatarUrl(truncateNullable(trimOrNull(request.getAvatarUrl()), 500));
+        }
+        String toneHex = trimOrNull(request.getToneHex());
+        entity.setToneHex(toneHex != null ? truncate(toneHex, 20) : "#8ec8ff");
+        entity.setServiceTypes(truncate(
+                trimOrDefault(request.getServiceTypes(), entity.getServiceTypes() != null ? entity.getServiceTypes() : "IMAGE,VIDEO")
+                        .toUpperCase(Locale.ROOT),
+                100));
+        if (request.getIsFree() != null) entity.setIsFree(request.getIsFree());
+        if (request.getIsActive() != null) entity.setIsActive(request.getIsActive());
+        if (request.getDisplayOrder() != null) entity.setDisplayOrder(request.getDisplayOrder());
+
+        // Speed & Pitch upstream parameters
+        if (request.getSpeedMin() != null) entity.setSpeedMin(request.getSpeedMin());
+        if (request.getSpeedMax() != null) entity.setSpeedMax(Math.max(entity.getSpeedMin(), request.getSpeedMax()));
+        if (request.getSpeedDefault() != null) {
+            entity.setSpeedDefault(Math.max(entity.getSpeedMin(), Math.min(entity.getSpeedMax(), request.getSpeedDefault())));
+        }
+        if (request.getSpeedStep() != null && request.getSpeedStep() > 0) entity.setSpeedStep(request.getSpeedStep());
+        if (trimOrNull(request.getSpeedParamName()) != null) {
+            entity.setSpeedParamName(truncate(request.getSpeedParamName().trim(), 64));
+        }
+
+        if (request.getSupportsPitch() != null) entity.setSupportsPitch(request.getSupportsPitch());
+        if (request.getPitchMin() != null) entity.setPitchMin(request.getPitchMin());
+        if (request.getPitchMax() != null) entity.setPitchMax(Math.max(entity.getPitchMin(), request.getPitchMax()));
+        if (request.getPitchDefault() != null) {
+            entity.setPitchDefault(Math.max(entity.getPitchMin(), Math.min(entity.getPitchMax(), request.getPitchDefault())));
+        }
+        if (request.getPitchStep() != null && request.getPitchStep() > 0) entity.setPitchStep(request.getPitchStep());
+        if (trimOrNull(request.getPitchParamName()) != null) {
+            entity.setPitchParamName(truncate(request.getPitchParamName().trim(), 64));
+        }
+
+        if (request.getSupportsEmotions() != null) entity.setSupportsEmotions(request.getSupportsEmotions());
+        if (request.getEmotions() != null) {
+            try {
+                entity.setEmotionsJson(objectMapper.writeValueAsString(request.getEmotions()));
+            } catch (Exception ignored) {
+            }
+        }
+        if (request.getLanguages() != null) {
+            try {
+                entity.setLanguagesJson(objectMapper.writeValueAsString(request.getLanguages()));
+            } catch (Exception ignored) {
+            }
+        }
+        if (request.getVoiceSyncUrl() != null) {
+            entity.setVoiceSyncUrl(truncateNullable(trimOrNull(request.getVoiceSyncUrl()), 500));
+        }
+        if (trimOrNull(request.getVoiceSyncApiKey()) != null) {
+            entity.setVoiceSyncApiKeyEncrypted(truncateNullable(request.getVoiceSyncApiKey().trim(), 500));
+        }
+
+        AiProvider saved = aiProviderRepository.save(entity);
+        return mapToProviderResponse(saved);
+    }
+
+    @Override
+    @Transactional
+    public void deleteProvider(String id) {
+        String cleanId = normalizeProviderSlug(id);
+        if (!aiProviderRepository.existsById(cleanId)) {
+            throw new ResourceNotFoundException("AiProvider", "id", id);
+        }
+        long boundModels = aiModelRepository.countByAiProviderId(cleanId);
+        if (boundModels > 0) {
+            throw new IllegalStateException("Nhà cung cấp '" + cleanId + "' đang gắn với " + boundModels + " AI model. Vui lòng chuyển hoặc xoá model trước.");
+        }
+        aiProviderRepository.deleteById(cleanId);
+    }
+
+    @Override
+    @Transactional
+    public int bulkUpdateProviders(AdminBulkUpdateProvidersRequest request) {
+        if (request == null || request.getProviderIds() == null || request.getProviderIds().isEmpty()) {
+            throw new IllegalArgumentException("Danh sách nhà cung cấp không được để trống");
+        }
+        Set<String> cleanIds = new LinkedHashSet<>();
+        for (String id : request.getProviderIds()) {
+            String slug = normalizeProviderSlug(id);
+            if (!slug.isBlank()) {
+                cleanIds.add(slug);
+            }
+        }
+        if (cleanIds.isEmpty()) {
+            throw new IllegalArgumentException("Không có Provider ID hợp lệ để cập nhật");
+        }
+        List<AiProvider> providers = aiProviderRepository.findAllById(cleanIds);
+        boolean clearAvatar = Boolean.TRUE.equals(request.getClearAvatarUrl());
+        String newAvatar = truncateNullable(trimOrNull(request.getAvatarUrl()), 500);
+        for (AiProvider p : providers) {
+            if (clearAvatar) {
+                p.setAvatarUrl(null);
+            } else if (newAvatar != null) {
+                p.setAvatarUrl(newAvatar);
+            }
+            if (request.getIsActive() != null) {
+                p.setIsActive(request.getIsActive());
+            }
+        }
+        aiProviderRepository.saveAll(providers);
+        return providers.size();
+    }
+
+    private AiProvider resolveOrCreateProvider(String rawProvider, String serviceType) {
+        String cleanRaw = trimOrDefault(rawProvider, "jencastudio");
+        String slug = truncate(normalizeProviderSlug(cleanRaw), 64);
+        if (slug.isBlank()) {
+            slug = "jencastudio";
+        }
+        String normService = serviceType != null && !serviceType.isBlank()
+                ? serviceType.trim().toUpperCase(Locale.ROOT)
+                : "IMAGE";
+        AiProvider existing = aiProviderRepository.findById(slug).orElse(null);
+        if (existing != null) {
+            if (!existing.supportsServiceType(normService)) {
+                String current = existing.getServiceTypes() != null ? existing.getServiceTypes().trim() : "";
+                String updated = current.isEmpty() ? normService : current + "," + normService;
+                existing.setServiceTypes(truncate(updated, 100));
+                return aiProviderRepository.save(existing);
+            }
+            return existing;
+        }
+        boolean isEleven = slug.contains("eleven");
+        boolean isMinimax = slug.contains("minimax");
+        boolean isFree = slug.contains("free") || slug.contains("leonix");
+        AiProvider created = AiProvider.builder()
+                .id(slug)
+                .name(truncate(cleanRaw.length() <= 3 ? cleanRaw.toUpperCase(Locale.ROOT) : cleanRaw, 120))
+                .serviceTypes(truncate(normService, 100))
+                .isFree(isFree)
+                .isActive(true)
+                .speedMin(isEleven ? 0.7 : 0.5)
+                .speedMax(isEleven ? 1.2 : 2.0)
+                .speedDefault(1.0)
+                .speedStep(0.05)
+                .speedParamName("speed")
+                .supportsPitch(!isEleven && "VOICE".equals(normService))
+                .pitchMin(-12)
+                .pitchMax(12)
+                .pitchDefault(0)
+                .pitchStep(1)
+                .pitchParamName("pitch")
+                .supportsEmotions(isEleven || isMinimax)
+                .build();
+        return aiProviderRepository.save(created);
+    }
+
+    private AdminProviderResponse mapToProviderResponse(AiProvider p) {
+        List<String> emotions = Collections.emptyList();
+        if (p.getEmotionsJson() != null && !p.getEmotionsJson().isBlank()) {
+            try {
+                emotions = objectMapper.readValue(p.getEmotionsJson(), new TypeReference<List<String>>() {});
+            } catch (Exception ignored) {
+            }
+        }
+        List<AdminProviderRequest.LanguageItem> languages = Collections.emptyList();
+        if (p.getLanguagesJson() != null && !p.getLanguagesJson().isBlank()) {
+            try {
+                languages = objectMapper.readValue(p.getLanguagesJson(), new TypeReference<List<AdminProviderRequest.LanguageItem>>() {});
+            } catch (Exception ignored) {
+            }
+        }
+        return AdminProviderResponse.builder()
+                .id(p.getId())
+                .name(p.getName())
+                .subtitle(p.getSubtitle())
+                .description(p.getDescription())
+                .logoUrl(p.getLogoUrl())
+                .avatarUrl(p.getAvatarUrl())
+                .toneHex(p.getToneHex())
+                .serviceTypes(p.getServiceTypes())
+                .isFree(p.getIsFree())
+                .isActive(p.getIsActive())
+                .displayOrder(p.getDisplayOrder())
+                .speedMin(p.getSpeedMin())
+                .speedMax(p.getSpeedMax())
+                .speedDefault(p.getSpeedDefault())
+                .speedStep(p.getSpeedStep())
+                .speedParamName(p.getSpeedParamName())
+                .supportsPitch(p.getSupportsPitch())
+                .pitchMin(p.getPitchMin())
+                .pitchMax(p.getPitchMax())
+                .pitchDefault(p.getPitchDefault())
+                .pitchStep(p.getPitchStep())
+                .pitchParamName(p.getPitchParamName())
+                .supportsEmotions(p.getSupportsEmotions())
+                .emotions(emotions)
+                .languages(languages)
+                .voiceSyncUrl(p.getVoiceSyncUrl())
+                .voiceSyncApiKeyConfigured(p.getVoiceSyncApiKeyEncrypted() != null && !p.getVoiceSyncApiKeyEncrypted().isBlank())
+                .modelsCount(aiModelRepository.countByAiProviderId(p.getId()))
+                .voicesCount(aiVoiceRepository.countByAiProviderId(p.getId()))
+                .createdAt(p.getCreatedAt())
+                .updatedAt(p.getUpdatedAt())
+                .build();
+    }
+
+    private static String normalizeProviderSlug(String raw) {
+        if (raw == null) return "";
+        return raw.trim()
+                .toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9_-]+", "-")
+                .replaceAll("^-+|-+$", "");
     }
 }

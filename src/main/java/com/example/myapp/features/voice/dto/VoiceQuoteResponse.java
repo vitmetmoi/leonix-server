@@ -1,4 +1,4 @@
-package com.example.myapp.features.marketing.dto;
+package com.example.myapp.features.voice.dto;
 
 import lombok.*;
 
@@ -15,5 +15,7 @@ public class VoiceQuoteResponse {
     private int totalCharacters;
     private BigDecimal totalCredits;
     private boolean includesCaptionsSurcharge;
+    private boolean inputWasSrt;
+    private BigDecimal availableBalance;
     private List<BigDecimal> segmentCredits;
 }

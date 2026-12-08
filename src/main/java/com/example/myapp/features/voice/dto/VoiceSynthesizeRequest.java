@@ -1,4 +1,4 @@
-package com.example.myapp.features.marketing.dto;
+package com.example.myapp.features.voice.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import lombok.*;

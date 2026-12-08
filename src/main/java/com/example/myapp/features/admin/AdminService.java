@@ -52,4 +52,9 @@ public interface AdminService {
     AdminBulkUpstreamEndpointsResponse bulkDeleteUpstreamEndpoints(AdminBulkDeleteUpstreamEndpointsRequest request);
 
     AdminBulkUpdateModelsResponse bulkUpdateModels(AdminBulkUpdateModelsRequest request);
+
+    List<AdminProviderResponse> listProviders(String serviceType);
+    AdminProviderResponse saveProvider(AdminProviderRequest request);
+    int bulkUpdateProviders(AdminBulkUpdateProvidersRequest request);
+    void deleteProvider(String id);
 }

@@ -39,6 +39,10 @@ public class MarketingFeatureConfig {
     private BigDecimal phongcachSceneCost = new BigDecimal("50.00");
 
     @Builder.Default
+    @Column(name = "voice_emotion_cost", nullable = false, precision = 12, scale = 2)
+    private BigDecimal voiceEmotionCost = new BigDecimal("99.00");
+
+    @Builder.Default
     @Column(name = "banner_recommended_model_id", length = 150)
     private String bannerRecommendedModelId = "openai-compatible-image";
 

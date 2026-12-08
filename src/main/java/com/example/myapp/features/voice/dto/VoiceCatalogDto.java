@@ -1,4 +1,4 @@
-package com.example.myapp.features.marketing.dto;
+package com.example.myapp.features.voice.dto;
 
 import lombok.*;
 
@@ -20,11 +20,26 @@ public class VoiceCatalogDto {
         private String id;
         private String name;
         private String subtitle;
+        private String description;
+        private String logoUrl;
+        private String avatarUrl;
         private boolean free;
         private String toneHex;
+
         private double speedMin;
         private double speedMax;
+        private double speedDefault;
+        private double speedStep;
+        private String speedParamName;
+
         private boolean supportsPitch;
+        private int pitchMin;
+        private int pitchMax;
+        private int pitchDefault;
+        private int pitchStep;
+        private String pitchParamName;
+
+        private boolean supportsEmotions;
         private List<String> emotions;
         private List<ModelDto> models;
         private List<VoicePresetDto> voices;
@@ -39,6 +54,8 @@ public class VoiceCatalogDto {
         private String id;
         private String name;
         private String description;
+        private String avatarUrl;
+        private String previewUrl;
         private double creditsPerChar;
         private boolean supportsEmotions;
         private boolean supportsSrt;
@@ -56,7 +73,13 @@ public class VoiceCatalogDto {
         private String age;
         private String category;
         private String tag;
+        private String description;
         private String previewUrl;
+        private String previewImageUrl;
+        private Double defaultSpeed;
+        private Integer defaultPitch;
+        private boolean isDefault;
+        private String source;
     }
 
     @Data
@@ -65,7 +88,7 @@ public class VoiceCatalogDto {
     @Builder
     public static class VoiceListResponse {
         private String provider;
-        private String source; // upstream | builtin
+        private String source; // database | upstream | builtin
         private List<VoicePresetDto> voices;
         private boolean hasMore;
         private int total;

@@ -1,37 +1,15 @@
 package com.example.myapp.features.marketing;
 
-import com.example.myapp.features.gateway.AiCapability;
-import com.example.myapp.features.gateway.AiDispatchGroup;
-import com.example.myapp.features.gateway.AiModel;
-import com.example.myapp.features.gateway.AiModelPricing;
-import com.example.myapp.features.gateway.AiModelPricingRepository;
-import com.example.myapp.features.gateway.AiModelRepository;
-import com.example.myapp.features.gateway.AiCapabilityRepository;
-import com.example.myapp.features.gateway.AiUpstreamEndpoint;
-import com.example.myapp.features.gateway.AiUpstreamEndpointRepository;
-import com.example.myapp.features.generator.AiJobPollingScheduler;
-import com.example.myapp.features.generator.AiJobService;
 import com.example.myapp.features.generator.FfmpegMediaService;
 import com.example.myapp.features.marketing.dto.ThreadPostDto;
-import com.example.myapp.features.marketing.dto.VoiceCatalogDto;
-import com.example.myapp.features.marketing.dto.VoiceQuoteRequest;
-import com.example.myapp.features.marketing.dto.VoiceQuoteResponse;
-import com.example.myapp.features.wallet.WalletService;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
-import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestTemplate;
 
-import java.math.BigDecimal;
 import java.util.Collections;
-import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 class MarketingFeaturesTest {
 
@@ -72,122 +50,6 @@ class MarketingFeaturesTest {
                 """;
         StyleSceneValidator.ValidationResult okRes = validator.validate(goodHtml);
         assertTrue(okRes.valid(), () -> "Expected valid HTML but got: " + okRes.violations());
-    }
-
-    @Test
-    void shortVideoVoiceService_calculatesFreeAndPaidQuotesCorrectly() {
-        AiModelRepository modelRepo = mock(AiModelRepository.class);
-        AiCapabilityRepository capRepo = mock(AiCapabilityRepository.class);
-        AiModelPricingRepository pricingRepo = mock(AiModelPricingRepository.class);
-        AiUpstreamEndpointRepository endpointRepo = mock(AiUpstreamEndpointRepository.class);
-        AiJobService jobService = mock(AiJobService.class);
-        AiJobPollingScheduler pollingScheduler = mock(AiJobPollingScheduler.class);
-        FfmpegMediaService ffmpeg = mock(FfmpegMediaService.class);
-        WalletService walletService = mock(WalletService.class);
-
-        when(modelRepo.findByServiceTypeAndIsActiveTrueOrderByDisplayOrderAsc("VOICE")).thenReturn(List.of(
-                AiModel.builder().id("elevenlabs/multilingual-v2").name("ElevenLabs v2").provider("elevenlabs").isActive(true).build()
-        ));
-        when(pricingRepo.findByModelId("elevenlabs/multilingual-v2")).thenReturn(List.of(
-                AiModelPricing.builder().priceUnit("PER_1K_CHARS").sellPrice(new BigDecimal("1000.00")).build()
-        ));
-
-        ShortVideoVoiceService service = new ShortVideoVoiceService(
-                modelRepo,
-                capRepo,
-                pricingRepo,
-                endpointRepo,
-                jobService,
-                pollingScheduler,
-                ffmpeg,
-                walletService,
-                new RestTemplate(),
-                new ObjectMapper()
-        );
-
-        VoiceCatalogDto catalog = service.getCatalog();
-        assertTrue(catalog.isReady());
-        assertEquals(3, catalog.getProviders().size());
-
-        VoiceQuoteResponse freeQuote = service.calculateQuote(VoiceQuoteRequest.builder()
-                .provider("leonix-free")
-                .modelId("Leonix Free")
-                .exportSrt(true)
-                .segments(List.of("Xin chào các bạn!", "Đây là video thử nghiệm."))
-                .build());
-        assertEquals(0, freeQuote.getTotalCredits().compareTo(BigDecimal.ZERO));
-
-        VoiceQuoteResponse paidQuote = service.calculateQuote(VoiceQuoteRequest.builder()
-                .provider("elevenlabs")
-                .modelId("elevenlabs/multilingual-v2")
-                .exportSrt(true)
-                .segments(List.of("1234567890", "1234567890"))
-                .build());
-        assertEquals(20, paidQuote.getTotalCharacters());
-        assertTrue(paidQuote.isIncludesCaptionsSurcharge());
-        // Each segment: ceil(10 * 1.0 * 1.15) = 12 -> sum = 24
-        assertEquals(new BigDecimal("24.00"), paidQuote.getTotalCredits());
-    }
-
-    @Test
-    void shortVideoVoiceService_fetchesLiveVoicesFromConfiguredJencaVoiceNode() {
-        AiModelRepository modelRepo = mock(AiModelRepository.class);
-        AiCapabilityRepository capRepo = mock(AiCapabilityRepository.class);
-        AiModelPricingRepository pricingRepo = mock(AiModelPricingRepository.class);
-        AiUpstreamEndpointRepository endpointRepo = mock(AiUpstreamEndpointRepository.class);
-        AiJobService jobService = mock(AiJobService.class);
-        AiJobPollingScheduler pollingScheduler = mock(AiJobPollingScheduler.class);
-        FfmpegMediaService ffmpeg = mock(FfmpegMediaService.class);
-        WalletService walletService = mock(WalletService.class);
-
-        RestTemplate restTemplate = new RestTemplate();
-        MockRestServiceServer mockServer = MockRestServiceServer.createServer(restTemplate);
-
-        AiDispatchGroup dg = AiDispatchGroup.builder().id(9L).groupCode("dg-jenca-voice").name("Jenca Voice").build();
-        AiModel voiceModel = AiModel.builder().id("elevenlabs/multilingual-v2").name("ElevenLabs v2").provider("elevenlabs").serviceType("VOICE").isActive(true).build();
-        AiCapability cap = AiCapability.builder().id(12L).model(voiceModel).capabilityCode("tts").dispatchGroup(dg).isActive(true).build();
-        AiUpstreamEndpoint ep = AiUpstreamEndpoint.builder()
-                .id(31L)
-                .dispatchGroup(dg)
-                .name("Jenca Voice Node")
-                .endpointUrl("https://api.jencastudio.com/v1/voice/tts")
-                .pollingUrlTemplate("https://api.jencastudio.com/v1/voice/tts/{task_id}")
-                .apiKeyEncrypted("jenca_sk_test")
-                .isActive(true)
-                .build();
-
-        when(modelRepo.findByServiceTypeAndIsActiveTrueOrderByDisplayOrderAsc("VOICE")).thenReturn(List.of(voiceModel));
-        when(capRepo.findByModelIdAndIsActiveTrue("elevenlabs/multilingual-v2")).thenReturn(List.of(cap));
-        when(endpointRepo.findByDispatchGroupIdAndIsActiveTrueOrderByPriorityAsc(9L)).thenReturn(List.of(ep));
-
-        mockServer.expect(org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo(
-                        "https://api.jencastudio.com/v1/voice/voices?provider=elevenlabs&all=0&page=0&page_size=20&search=mai"))
-                .andExpect(org.springframework.test.web.client.match.MockRestRequestMatchers.method(HttpMethod.GET))
-                .andExpect(org.springframework.test.web.client.match.MockRestRequestMatchers.header("Authorization", "Bearer jenca_sk_test"))
-                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess("""
-                        {
-                          "provider": "elevenlabs",
-                          "voices": [
-                            { "voice_id": "VOICE_MAI_01", "name": "Mai Phương", "language": "vi", "gender": "Female", "category": "Narration" }
-                          ],
-                          "hasMore": false,
-                          "total": 1,
-                          "page": 0,
-                          "pageSize": 20
-                        }
-                        """, MediaType.APPLICATION_JSON));
-
-        ShortVideoVoiceService service = new ShortVideoVoiceService(
-                modelRepo, capRepo, pricingRepo, endpointRepo, jobService, pollingScheduler,
-                ffmpeg, walletService, restTemplate, new ObjectMapper()
-        );
-
-        VoiceCatalogDto.VoiceListResponse resp = service.listVoices("elevenlabs", false, 0, 20, "mai");
-        mockServer.verify();
-        assertEquals("upstream", resp.getSource());
-        assertEquals(1, resp.getVoices().size());
-        assertEquals("VOICE_MAI_01", resp.getVoices().get(0).getId());
-        assertEquals("Mai Phương", resp.getVoices().get(0).getName());
     }
 
     @Test

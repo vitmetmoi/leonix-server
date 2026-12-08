@@ -25,6 +25,7 @@ import java.util.List;
 public class DataInitializer implements CommandLineRunner {
 
     private final AiModelRepository aiModelRepository;
+    private final AiProviderRepository aiProviderRepository;
     private final AiDispatchGroupRepository dispatchGroupRepository;
     private final AiUpstreamEndpointRepository upstreamEndpointRepository;
     private final AiCapabilityRepository capabilityRepository;
@@ -81,7 +82,7 @@ public class DataInitializer implements CommandLineRunner {
             AiModel scriptModel = aiModelRepository.save(AiModel.builder()
                     .id("gemini-2.5-flash")
                     .name("Gemini 2.5 Flash (Script)")
-                    .provider("google")
+                    .aiProvider(ensureProvider("google", "Google AI", "IMAGE,VIDEO,SCRIPT", false))
                     .serviceType("SCRIPT")
                     .capabilities("{\"languages\": [\"vi\", \"en\"]}")
                     .isActive(true)
@@ -115,6 +116,19 @@ public class DataInitializer implements CommandLineRunner {
                     .isActive(true)
                     .build());
             log.info("Initialized default ScriptConfig for AI Script Writer");
+        }
+
+        if (aiModelRepository.findById("Leonix Free").isEmpty()) {
+            AiProvider freeProv = ensureProvider("leonix-free", "LeoNix Free", "VOICE", true);
+            aiModelRepository.save(AiModel.builder()
+                    .id("Leonix Free")
+                    .name("LeoNix Free")
+                    .aiProvider(freeProv)
+                    .serviceType("VOICE")
+                    .capabilities("{\"description\":\"Giọng đọc & timing miễn phí tích hợp, 0 credit.\"}")
+                    .isActive(true)
+                    .displayOrder(0)
+                    .build());
         }
 
         if (aiModelRepository.count() > 0) {
@@ -250,7 +264,7 @@ public class DataInitializer implements CommandLineRunner {
         AiModel modelGrok = aiModelRepository.save(AiModel.builder()
                 .id("xai/grok-imagine-video")
                 .name("Grok Imagine Video")
-                .provider("xai")
+                .aiProvider(ensureProvider("xai", "xAI", "IMAGE,VIDEO", false))
                 .serviceType("VIDEO")
                 .capabilities("{\"aspect_ratios\": [\"16:9\", \"9:16\", \"1:1\"], \"resolutions\": [\"720p\", \"1080p\"], \"durations\": [\"5s\", \"10s\"]}")
                 .isActive(true)
@@ -260,7 +274,7 @@ public class DataInitializer implements CommandLineRunner {
         AiModel modelVeo = aiModelRepository.save(AiModel.builder()
                 .id("google/veo-2")
                 .name("Google Veo 2.0 Ultra")
-                .provider("google")
+                .aiProvider(ensureProvider("google", "Google AI", "IMAGE,VIDEO,SCRIPT", false))
                 .serviceType("VIDEO")
                 .capabilities("{\"aspect_ratios\": [\"16:9\", \"9:16\", \"1:1\"], \"resolutions\": [\"720p\", \"1080p\"], \"durations\": [\"5s\", \"10s\"]}")
                 .isActive(true)
@@ -270,7 +284,7 @@ public class DataInitializer implements CommandLineRunner {
         AiModel modelKling = aiModelRepository.save(AiModel.builder()
                 .id("kling/v1-standard")
                 .name("Kling AI v1.5 Standard")
-                .provider("kling")
+                .aiProvider(ensureProvider("kling", "Kling AI", "VIDEO", false))
                 .serviceType("VIDEO")
                 .capabilities("{\"aspect_ratios\": [\"16:9\", \"9:16\", \"1:1\"], \"resolutions\": [\"720p\", \"1080p\"], \"durations\": [\"5s\", \"10s\"]}")
                 .isActive(true)
@@ -280,7 +294,7 @@ public class DataInitializer implements CommandLineRunner {
         AiModel modelFlux = aiModelRepository.save(AiModel.builder()
                 .id("bfl/flux-1-schnell")
                 .name("FLUX.1 Schnell")
-                .provider("bfl")
+                .aiProvider(ensureProvider("bfl", "Black Forest Labs", "IMAGE", false))
                 .serviceType("IMAGE")
                 .capabilities("{\"aspect_ratios\": [\"16:9\", \"9:16\", \"1:1\", \"4:3\"], \"resolutions\": [\"1024x1024\"]}")
                 .isActive(true)
@@ -290,7 +304,7 @@ public class DataInitializer implements CommandLineRunner {
         AiModel modelVoice = aiModelRepository.save(AiModel.builder()
                 .id("elevenlabs/multilingual-v2")
                 .name("ElevenLabs Multilingual v2")
-                .provider("elevenlabs")
+                .aiProvider(ensureProvider("elevenlabs", "ElevenLabs", "VOICE", false))
                 .serviceType("VOICE")
                 .capabilities("{\"voices\": [\"Rachel\", \"Domi\", \"Bella\", \"Antoni\"]}")
                 .isActive(true)
@@ -468,5 +482,16 @@ public class DataInitializer implements CommandLineRunner {
                 .build());
 
         log.info("Initialized LeoNix AI models, dispatch groups, and sample templates successfully.");
+    }
+
+    private AiProvider ensureProvider(String id, String name, String serviceTypes, boolean isFree) {
+        return aiProviderRepository.findById(id).orElseGet(() -> aiProviderRepository.save(AiProvider.builder()
+                .id(id)
+                .name(name)
+                .serviceTypes(serviceTypes)
+                .isFree(isFree)
+                .isActive(true)
+                .supportsPitch(isFree || "minimax".equals(id))
+                .build()));
     }
 }

@@ -38,6 +38,7 @@ public class MarketingConfigService {
                 .bannerBriefCost(cfg.getBannerBriefCost())
                 .threadCaptionCost(cfg.getThreadCaptionCost())
                 .phongcachSceneCost(cfg.getPhongcachSceneCost())
+                .voiceEmotionCost(cfg.getVoiceEmotionCost())
                 .bannerRecommendedModelId(cfg.getBannerRecommendedModelId())
                 .pexelsConfigured(!resolvePexelsApiKey().isBlank())
                 .ffmpegAvailable(ffmpegMediaService.isAvailable())

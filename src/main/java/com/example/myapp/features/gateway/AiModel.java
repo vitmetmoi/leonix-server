@@ -8,6 +8,7 @@ import lombok.*;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 @Entity
 @Table(name = "ai_models")
@@ -16,23 +17,24 @@ import java.util.List;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-@ToString(exclude = {"capabilitiesList", "pricingList"})
+@ToString(exclude = {"capabilitiesList", "pricingList", "aiProvider"})
 @EqualsAndHashCode(of = "id")
 @JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
 public class AiModel {
 
     @Id
     @Column(nullable = false, length = 100)
-    private String id; // e.g. xai/grok-imagine-video, google/nano-banana-2
+    private String id; // e.g. xai/grok-imagine-video, eleven_v3
 
     @Column(nullable = false, length = 100)
     private String name;
 
-    @Column(nullable = false, length = 50)
-    private String provider;
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "provider_id", nullable = false)
+    private AiProvider aiProvider;
 
     @Column(name = "service_type", nullable = false, length = 20)
-    private String serviceType; // VIDEO, IMAGE, VOICE
+    private String serviceType; // VIDEO, IMAGE, VOICE, SCRIPT
 
     @Column(columnDefinition = "TEXT")
     private String capabilities; // JSON metadata for client ui capabilities
@@ -73,5 +75,41 @@ public class AiModel {
     @PreUpdate
     public void preUpdate() {
         this.updatedAt = LocalDateTime.now();
+    }
+
+    @Transient
+    public String getProvider() {
+        return aiProvider != null ? aiProvider.getId() : null;
+    }
+
+    @Transient
+    public String getProviderName() {
+        return aiProvider != null ? aiProvider.getName() : null;
+    }
+
+    public void setProvider(String providerId) {
+        if (providerId == null || providerId.isBlank()) {
+            return;
+        }
+        String clean = providerId.trim().toLowerCase(Locale.ROOT);
+        if (this.aiProvider == null || !clean.equalsIgnoreCase(this.aiProvider.getId())) {
+            this.aiProvider = AiProvider.builder()
+                    .id(clean)
+                    .name(providerId.trim())
+                    .build();
+        }
+    }
+
+    public static class AiModelBuilder {
+        public AiModelBuilder provider(String providerId) {
+            if (providerId != null && !providerId.isBlank()) {
+                String clean = providerId.trim().toLowerCase(Locale.ROOT);
+                this.aiProvider = AiProvider.builder()
+                        .id(clean)
+                        .name(providerId.trim())
+                        .build();
+            }
+            return this;
+        }
     }
 }

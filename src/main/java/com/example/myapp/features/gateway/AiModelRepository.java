@@ -9,4 +9,7 @@ import java.util.List;
 public interface AiModelRepository extends JpaRepository<AiModel, String> {
     List<AiModel> findByIsActiveTrueOrderByDisplayOrderAsc();
     List<AiModel> findByServiceTypeAndIsActiveTrueOrderByDisplayOrderAsc(String serviceType);
+    List<AiModel> findByAiProviderIdAndServiceTypeAndIsActiveTrueOrderByDisplayOrderAsc(String providerId, String serviceType);
+    List<AiModel> findByAiProviderIdAndServiceTypeOrderByDisplayOrderAsc(String providerId, String serviceType);
+    long countByAiProviderId(String providerId);
 }

@@ -28,7 +28,7 @@ public class UpstreamModelItem {
     @JsonAlias({"caps", "capabilities"})
     private JsonNode caps;
 
-    @JsonAlias({"avatar", "avatarUrl", "avatar_url", "feature_image", "featureImage", "image", "thumbnail", "icon"})
+    @JsonAlias({"avatar", "avatarUrl", "avatar_url", "feature_image", "featureImage", "image", "image_url", "imageUrl", "preview_url", "previewUrl", "thumbnail", "thumbnail_url", "thumbnailUrl", "cover_url", "icon"})
     private String avatarUrl;
 
     @JsonAlias({"is_active", "isActive"})
