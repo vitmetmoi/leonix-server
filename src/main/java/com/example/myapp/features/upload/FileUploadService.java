@@ -28,43 +28,105 @@ public class FileUploadService {
             "image/svg+xml"
     );
 
-    public UploadResponse uploadImage(MultipartFile file) {
-        log.info("Processing image upload: originalFilename={}, size={} bytes, contentType={}",
-                file.getOriginalFilename(), file.getSize(), file.getContentType());
+    private static final List<String> ALLOWED_VIDEO_TYPES = Arrays.asList(
+            "video/mp4",
+            "video/webm",
+            "video/quicktime"
+    );
 
-        if (file.isEmpty()) {
-            log.warn("Upload rejected: file is empty");
+    private static final List<String> ALLOWED_AUDIO_TYPES = Arrays.asList(
+            "audio/mpeg",
+            "audio/mp3",
+            "audio/wav",
+            "audio/x-wav",
+            "audio/wave",
+            "audio/ogg",
+            "audio/aac",
+            "audio/mp4",
+            "audio/x-m4a",
+            "audio/webm"
+    );
+
+    private static final long MAX_VIDEO_BYTES = 100L * 1024L * 1024L;
+    private static final long MAX_AUDIO_BYTES = 40L * 1024L * 1024L;
+
+    public UploadResponse uploadImage(MultipartFile file) {
+        return storeValidatedFile(file, ALLOWED_IMAGE_TYPES, 15L * 1024L * 1024L, "", "image.png",
+                "Only image files (JPEG, PNG, WEBP, GIF, SVG) are allowed");
+    }
+
+    public UploadResponse uploadMedia(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("Cannot upload an empty file");
+        }
+        String ct = file.getContentType() != null ? file.getContentType().toLowerCase() : "";
+        if (ALLOWED_VIDEO_TYPES.contains(ct)) {
+            return storeValidatedFile(file, ALLOWED_VIDEO_TYPES, MAX_VIDEO_BYTES, "media", "video.mp4",
+                    "Only MP4, WebM, and MOV videos are allowed");
+        }
+        if (ALLOWED_AUDIO_TYPES.contains(ct) || ct.startsWith("audio/")) {
+            return storeValidatedFile(file, null, MAX_AUDIO_BYTES, "media", "audio.mp3",
+                    "Only audio files up to 40MB are allowed");
+        }
+        if (ALLOWED_IMAGE_TYPES.contains(ct)) {
+            return storeValidatedFile(file, ALLOWED_IMAGE_TYPES, 15L * 1024L * 1024L, "media", "image.png",
+                    "Only image files (JPEG, PNG, WEBP, GIF, SVG) are allowed");
+        }
+        throw new IllegalArgumentException("Unsupported media content type: " + ct);
+    }
+
+    private UploadResponse storeValidatedFile(
+            MultipartFile file,
+            List<String> allowedTypes,
+            long maxBytes,
+            String subDir,
+            String defaultName,
+            String typeErrorMessage
+    ) {
+        log.info("Processing file upload: originalFilename={}, size={} bytes, contentType={}",
+                file != null ? file.getOriginalFilename() : null,
+                file != null ? file.getSize() : 0,
+                file != null ? file.getContentType() : null);
+
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("Cannot upload an empty file");
+        }
+        if (file.getSize() > maxBytes) {
+            throw new IllegalArgumentException("File exceeds maximum allowed size (" + (maxBytes / (1024 * 1024)) + " MB)");
         }
 
         String contentType = file.getContentType();
-        if (contentType == null || !ALLOWED_IMAGE_TYPES.contains(contentType.toLowerCase())) {
+        if (allowedTypes != null && (contentType == null || !allowedTypes.contains(contentType.toLowerCase()))) {
             log.warn("Upload rejected: unsupported content type '{}'", contentType);
-            throw new IllegalArgumentException("Only image files (JPEG, PNG, WEBP, GIF, SVG) are allowed");
+            throw new IllegalArgumentException(typeErrorMessage);
         }
 
         try {
-            Path targetFolder = Paths.get(uploadDir).toAbsolutePath().normalize();
+            Path targetFolder = (subDir == null || subDir.isBlank())
+                    ? Paths.get(uploadDir).toAbsolutePath().normalize()
+                    : Paths.get(uploadDir, subDir).toAbsolutePath().normalize();
             if (!Files.exists(targetFolder)) {
                 Files.createDirectories(targetFolder);
             }
 
             String originalFilename = StringUtils.cleanPath(
-                    file.getOriginalFilename() != null ? file.getOriginalFilename() : "image.png"
+                    file.getOriginalFilename() != null ? file.getOriginalFilename() : defaultName
             );
             String extension = "";
             int dotIndex = originalFilename.lastIndexOf('.');
             if (dotIndex >= 0) {
-                extension = originalFilename.substring(dotIndex);
+                extension = originalFilename.substring(dotIndex).replaceAll("[^a-zA-Z0-9.]", "");
             }
 
             String generatedFileName = UUID.randomUUID().toString() + extension;
             Path targetLocation = targetFolder.resolve(generatedFileName);
 
             Files.copy(file.getInputStream(), targetLocation, StandardCopyOption.REPLACE_EXISTING);
-            log.info("Image successfully saved to: {}", targetLocation);
+            log.info("Media file saved to: {}", targetLocation);
 
-            String fileUrl = "/api/uploads/" + generatedFileName;
+            String fileUrl = (subDir == null || subDir.isBlank())
+                    ? "/api/uploads/" + generatedFileName
+                    : "/api/uploads/" + subDir + "/" + generatedFileName;
 
             return UploadResponse.builder()
                     .fileName(generatedFileName)
@@ -75,7 +137,7 @@ public class FileUploadService {
 
         } catch (IOException ex) {
             log.error("Failed to store uploaded file: {}", ex.getMessage(), ex);
-            throw new RuntimeException("Could not store image file. Please try again!", ex);
+            throw new RuntimeException("Could not store uploaded file. Please try again!", ex);
         }
     }
 }

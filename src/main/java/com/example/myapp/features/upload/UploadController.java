@@ -25,4 +25,12 @@ public class UploadController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success("Image uploaded successfully", response));
     }
+
+    @PostMapping(value = "/media", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ApiResponse<UploadResponse>> uploadMedia(@RequestParam("file") MultipartFile file) {
+        log.info("Received request to upload media file");
+        UploadResponse response = fileUploadService.uploadMedia(file);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("Media uploaded successfully", response));
+    }
 }

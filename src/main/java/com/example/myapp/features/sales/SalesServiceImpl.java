@@ -680,7 +680,7 @@ public class SalesServiceImpl implements SalesService {
                                     !hook.isBlank() ? hook : SalesPromptCatalog.resolveTemplateTitle(req.getTemplateId()),
                                     parsedScenes,
                                     "AI",
-                                    "Đã phân tích kịch bản bằng AI model " + scriptConfig.getModelId()
+                                    "Đã phân tích kịch bản bằng AI"
                             );
                         }
                     }

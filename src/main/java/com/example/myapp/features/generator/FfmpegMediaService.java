@@ -770,7 +770,284 @@ public class FfmpegMediaService {
         }
     }
 
-    private static boolean isSafePublicHost(String host) {
+    /**
+     * Generates a valid silent PCM 16-bit mono WAV file under uploads/media/ for timed-caption timing.
+     */
+    public String writeSilentWav(double durationSeconds, String stem) {
+        double safeDur = Math.max(0.5, Math.min(600.0, durationSeconds));
+        int sampleRate = 16000;
+        int numSamples = (int) Math.round(safeDur * sampleRate);
+        int dataSize = numSamples * 2;
+        int fileSize = 36 + dataSize;
+
+        Path mediaDir = getUploadRoot().resolve("media").normalize();
+        try {
+            Files.createDirectories(mediaDir);
+            String safeStem = sanitizeStem(stem, "voice");
+            String fileName = "timed_" + safeStem + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8) + ".wav";
+            Path target = mediaDir.resolve(fileName);
+
+            byte[] wav = new byte[44 + dataSize];
+            writeAscii(wav, 0, "RIFF");
+            writeIntLe(wav, 4, fileSize);
+            writeAscii(wav, 8, "WAVE");
+            writeAscii(wav, 12, "fmt ");
+            writeIntLe(wav, 16, 16);
+            writeShortLe(wav, 20, (short) 1); // PCM
+            writeShortLe(wav, 22, (short) 1); // Mono
+            writeIntLe(wav, 24, sampleRate);
+            writeIntLe(wav, 28, sampleRate * 2);
+            writeShortLe(wav, 32, (short) 2);
+            writeShortLe(wav, 34, (short) 16);
+            writeAscii(wav, 36, "data");
+            writeIntLe(wav, 40, dataSize);
+
+            Files.write(target, wav);
+            return "/uploads/media/" + fileName;
+        } catch (IOException ex) {
+            throw new RuntimeException("Không thể tạo file âm thanh tạm: " + ex.getMessage(), ex);
+        }
+    }
+
+    /**
+     * Server-side FFmpeg fallback renderer for 9:16 1080x1920 short videos (/thread, /faceless).
+     * Composites optional background video (or dark #101820 canvas), optional BGM, and optional burned SRT subtitles.
+     */
+    public MixOutcome renderShortVideo(
+            String backgroundVideoUrl,
+            List<String> audioUrls,
+            String musicUrl,
+            String trackId,
+            double voiceVolume,
+            double bgmVolume,
+            String srtContent,
+            double durationSeconds,
+            String outputStem
+    ) {
+        if (!ffmpegEnabled || !isAvailable()) {
+            return MixOutcome.fail("FFmpeg chưa sẵn sàng trên máy chủ");
+        }
+        double safeDuration = Math.max(2.0, Math.min(600.0, durationSeconds > 0 ? durationSeconds : 8.0));
+        Path mediaDir = getUploadRoot().resolve("media").normalize();
+        try {
+            Files.createDirectories(mediaDir);
+        } catch (IOException ex) {
+            return MixOutcome.fail("Cannot create media directory: " + ex.getMessage());
+        }
+
+        String safeStem = sanitizeStem(outputStem, "short");
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String outName = "short_" + safeStem + "_" + suffix + ".mp4";
+        Path targetPath = mediaDir.resolve(outName);
+        Path tmpOut = mediaDir.resolve(".tmp_" + outName);
+        Path tmpSrt = null;
+        Path tmpConcatAudioList = null;
+        Path tmpVoiceConcat = null;
+
+        try {
+            Path bgPath = resolveOrCacheRemoteVideo(backgroundVideoUrl);
+            Path musicPath = (musicUrl != null && !musicUrl.isBlank() && clampVolume(bgmVolume) >= MIN_ACTIVE_VOLUME)
+                    ? ensureMusicCached(musicUrl, trackId)
+                    : null;
+
+            List<Path> voicePaths = new ArrayList<>();
+            if (audioUrls != null) {
+                for (String aUrl : audioUrls) {
+                    Path localAudio = resolveLocalUploadPath(aUrl);
+                    if (localAudio != null && Files.isRegularFile(localAudio)) {
+                        voicePaths.add(localAudio);
+                    }
+                }
+            }
+
+            if (voicePaths.size() == 1) {
+                tmpVoiceConcat = voicePaths.get(0);
+            } else if (voicePaths.size() > 1) {
+                tmpConcatAudioList = mediaDir.resolve(".tmp_alist_" + suffix + ".txt");
+                Path builtVoice = mediaDir.resolve(".tmp_vconcat_" + suffix + ".m4a");
+                StringBuilder sb = new StringBuilder();
+                for (Path vp : voicePaths) {
+                    String esc = vp.toAbsolutePath().normalize().toString().replace('\\', '/').replace("'", "'\\''");
+                    sb.append("file '").append(esc).append("'\n");
+                }
+                Files.writeString(tmpConcatAudioList, sb.toString(), StandardCharsets.UTF_8);
+                CommandResult acRes = commandRunner.run(List.of(
+                        resolveFfmpegBinary(), "-y", "-hide_banner", "-loglevel", "error",
+                        "-f", "concat", "-safe", "0", "-i", tmpConcatAudioList.toString(),
+                        "-c:a", "aac", "-b:a", "192k", builtVoice.toString()
+                ), timeoutSeconds);
+                if (acRes.exitCode() == 0 && Files.isRegularFile(builtVoice)) {
+                    tmpVoiceConcat = builtVoice;
+                }
+            }
+
+            List<String> cmd = new ArrayList<>();
+            cmd.add(resolveFfmpegBinary());
+            cmd.add("-y");
+            cmd.add("-hide_banner");
+            cmd.add("-loglevel");
+            cmd.add("error");
+
+            if (bgPath != null && Files.isRegularFile(bgPath)) {
+                cmd.add("-stream_loop");
+                cmd.add("-1");
+                cmd.add("-i");
+                cmd.add(bgPath.toString());
+            } else {
+                cmd.add("-f");
+                cmd.add("lavfi");
+                cmd.add("-i");
+                cmd.add(String.format(Locale.US, "color=c=0x101820:s=1080x1920:r=30:d=%.2f", safeDuration));
+            }
+
+            int voiceInputIdx = -1;
+            int musicInputIdx = -1;
+            int nextIdx = 1;
+            if (tmpVoiceConcat != null) {
+                cmd.add("-i");
+                cmd.add(tmpVoiceConcat.toString());
+                voiceInputIdx = nextIdx++;
+            }
+            if (musicPath != null) {
+                cmd.add("-stream_loop");
+                cmd.add("-1");
+                cmd.add("-i");
+                cmd.add(musicPath.toString());
+                musicInputIdx = nextIdx++;
+            }
+
+            StringBuilder vFilter = new StringBuilder("[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,format=yuv420p");
+            if (srtContent != null && !srtContent.isBlank()) {
+                tmpSrt = mediaDir.resolve(".tmp_sub_" + suffix + ".srt");
+                Files.writeString(tmpSrt, srtContent, StandardCharsets.UTF_8);
+                String srtPathEscaped = tmpSrt.toAbsolutePath().normalize().toString()
+                        .replace("\\", "/")
+                        .replace(":", "\\:")
+                        .replace("'", "\\'");
+                vFilter.append(",subtitles='").append(srtPathEscaped)
+                        .append("':force_style='FontName=Arial,FontSize=15,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Alignment=10,MarginV=120'");
+            }
+            vFilter.append("[vout]");
+
+            StringBuilder filterComplex = new StringBuilder(vFilter);
+            String audioMap;
+            if (voiceInputIdx >= 0 && musicInputIdx >= 0) {
+                double vv = Math.max(0.0, Math.min(2.0, voiceVolume));
+                double bv = clampVolume(bgmVolume);
+                filterComplex.append(String.format(Locale.US,
+                        ";[%d:a]volume=%.2f[vtrack];[%d:a]volume=%.3f[mtrack];[vtrack][mtrack]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]",
+                        voiceInputIdx, vv, musicInputIdx, bv));
+                audioMap = "[aout]";
+            } else if (voiceInputIdx >= 0) {
+                double vv = Math.max(0.0, Math.min(2.0, voiceVolume));
+                filterComplex.append(String.format(Locale.US, ";[%d:a]volume=%.2f[aout]", voiceInputIdx, vv));
+                audioMap = "[aout]";
+            } else if (musicInputIdx >= 0) {
+                double bv = clampVolume(bgmVolume);
+                filterComplex.append(String.format(Locale.US, ";[%d:a]volume=%.3f[aout]", musicInputIdx, bv));
+                audioMap = "[aout]";
+            } else {
+                audioMap = null;
+            }
+
+            cmd.add("-filter_complex");
+            cmd.add(filterComplex.toString());
+            cmd.add("-map");
+            cmd.add("[vout]");
+            if (audioMap != null) {
+                cmd.add("-map");
+                cmd.add(audioMap);
+                cmd.add("-c:a");
+                cmd.add("aac");
+                cmd.add("-b:a");
+                cmd.add("192k");
+            } else {
+                cmd.add("-an");
+            }
+            cmd.add("-c:v");
+            cmd.add("libx264");
+            cmd.add("-preset");
+            cmd.add("veryfast");
+            cmd.add("-crf");
+            cmd.add("21");
+            cmd.add("-t");
+            cmd.add(String.format(Locale.US, "%.2f", safeDuration));
+            cmd.add("-movflags");
+            cmd.add("+faststart");
+            cmd.add(tmpOut.toString());
+
+            CommandResult res = commandRunner.run(cmd, timeoutSeconds);
+            if (res.exitCode() != 0 || !Files.isRegularFile(tmpOut) || Files.size(tmpOut) < 1024) {
+                return MixOutcome.fail("FFmpeg render thất bại: " + truncate(res.output(), 220));
+            }
+            Files.move(tmpOut, targetPath, StandardCopyOption.REPLACE_EXISTING);
+            return MixOutcome.ok("/uploads/media/" + outName);
+        } catch (Exception ex) {
+            log.warn("Short video render failed: {}", ex.getMessage());
+            return MixOutcome.fail("Lỗi xuất video FFmpeg: " + ex.getMessage());
+        } finally {
+            deleteQuietly(tmpOut);
+            deleteQuietly(tmpSrt);
+            deleteQuietly(tmpConcatAudioList);
+            if (tmpVoiceConcat != null && tmpVoiceConcat.getFileName().toString().startsWith(".tmp_vconcat_")) {
+                deleteQuietly(tmpVoiceConcat);
+            }
+        }
+    }
+
+    private Path resolveOrCacheRemoteVideo(String videoUrl) throws IOException {
+        if (videoUrl == null || videoUrl.isBlank()) {
+            return null;
+        }
+        Path local = resolveLocalUploadPath(videoUrl);
+        if (local != null && Files.isRegularFile(local)) {
+            return local;
+        }
+        URI uri = URI.create(videoUrl.trim());
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        if (!"https".equals(scheme) || !isSafePublicHost(uri.getHost())) {
+            throw new IllegalArgumentException("Video URL không hợp lệ hoặc không an toàn");
+        }
+        Path bgDir = getUploadRoot().resolve("bg_cache").normalize();
+        Files.createDirectories(bgDir);
+        String key = sha256Hex(videoUrl).substring(0, 14);
+        Path target = bgDir.resolve(key + ".mp4");
+        if (Files.isRegularFile(target) && Files.size(target) > 1024) {
+            return target;
+        }
+        ResponseEntity<byte[]> resp = restTemplate.getForEntity(uri, byte[].class);
+        byte[] bytes = resp.getBody();
+        if (!resp.getStatusCode().is2xxSuccessful() || bytes == null || bytes.length < 1024) {
+            throw new IOException("Không tải được video nền từ URL");
+        }
+        Path tmp = bgDir.resolve(".tmp_" + key + ".mp4");
+        try {
+            Files.write(tmp, bytes);
+            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+            return target;
+        } finally {
+            deleteQuietly(tmp);
+        }
+    }
+
+    private static void writeAscii(byte[] dst, int offset, String ascii) {
+        byte[] b = ascii.getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(b, 0, dst, offset, b.length);
+    }
+
+    private static void writeIntLe(byte[] dst, int offset, int v) {
+        dst[offset] = (byte) (v & 0xff);
+        dst[offset + 1] = (byte) ((v >>> 8) & 0xff);
+        dst[offset + 2] = (byte) ((v >>> 16) & 0xff);
+        dst[offset + 3] = (byte) ((v >>> 24) & 0xff);
+    }
+
+    private static void writeShortLe(byte[] dst, int offset, short v) {
+        dst[offset] = (byte) (v & 0xff);
+        dst[offset + 1] = (byte) ((v >>> 8) & 0xff);
+    }
+
+    public static boolean isSafePublicHost(String host) {
         if (host == null || host.isBlank()) {
             return false;
         }
