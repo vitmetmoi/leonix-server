@@ -3,6 +3,7 @@ package com.example.myapp.features.generator;
 import com.example.myapp.features.auth.User;
 import com.example.myapp.features.generator.dto.*;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 public interface AiJobService {
@@ -24,4 +25,20 @@ public interface AiJobService {
      * Idempotently finalize an asynchronous job as FAILED and refund the reserved credits.
      */
     void finalizeFailedJob(Long jobId, String errorMessage);
+
+    /**
+     * Record an already-rendered local FFmpeg audio/video asset as a COMPLETED AiJob + MediaAsset
+     * (credits are already reserved/settled by the caller's underlying synthesis steps).
+     */
+    AiJobResponse recordCompletedLocalJob(
+            User user,
+            String serviceType,
+            String inputMode,
+            String modelId,
+            String defaultProvider,
+            String prompt,
+            String outputMediaUrl,
+            String transcriptSrt,
+            BigDecimal costCredits
+    );
 }

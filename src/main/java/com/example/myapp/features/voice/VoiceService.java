@@ -61,7 +61,7 @@ public class VoiceService {
     private final Map<String, CacheEntry<List<VoiceCatalogDto.LanguageDto>>> upstreamLanguagesCache = new ConcurrentHashMap<>();
     private final Map<String, CacheEntry<VoiceCatalogDto.VoiceListResponse>> upstreamVoicesCache = new ConcurrentHashMap<>();
 
-    static final List<VoiceCatalogDto.LanguageDto> CORE_LANGUAGES = List.of(
+    public static final List<VoiceCatalogDto.LanguageDto> CORE_LANGUAGES = List.of(
             new VoiceCatalogDto.LanguageDto("vi", "Tiếng Việt"),
             new VoiceCatalogDto.LanguageDto("en", "English"),
             new VoiceCatalogDto.LanguageDto("zh", "中文"),
@@ -392,58 +392,135 @@ public class VoiceService {
         }
     }
 
+    public VoiceQuoteResponse quoteDialogue(User user, VoiceDialogueRequest req) {
+        List<VoiceDialogueRequest.DialogueTurn> turns = req != null && req.getTurns() != null ? req.getTurns() : List.of();
+        boolean exportSrt = req != null && Boolean.TRUE.equals(req.getExportSrt());
+        int totalChars = 0;
+        BigDecimal totalCredits = BigDecimal.ZERO;
+        List<BigDecimal> segCredits = new ArrayList<>(turns.size());
+        boolean anySurcharge = false;
+
+        for (VoiceDialogueRequest.DialogueTurn turn : turns) {
+            String prov = turn.getProvider() != null ? turn.getProvider() : "leonix-free";
+            VoiceQuoteResponse q = calculateQuote(null, VoiceQuoteRequest.builder()
+                    .provider(prov)
+                    .modelId(turn.getModelId())
+                    .exportSrt(exportSrt)
+                    .segments(List.of(turn.getText() != null ? turn.getText() : ""))
+                    .build());
+            totalChars += q.getTotalCharacters();
+            BigDecimal turnCost = q.getTotalCredits() != null ? q.getTotalCredits() : BigDecimal.ZERO;
+            segCredits.add(turnCost);
+            totalCredits = totalCredits.add(turnCost);
+            if (q.isIncludesCaptionsSurcharge()) {
+                anySurcharge = true;
+            }
+        }
+
+        BigDecimal balance = user != null ? walletService.getOrCreateWallet(user).getAvailable() : null;
+        return VoiceQuoteResponse.builder()
+                .provider("dialogue")
+                .modelId("multi-speaker")
+                .totalCharacters(totalChars)
+                .totalCredits(totalCredits)
+                .includesCaptionsSurcharge(anySurcharge)
+                .inputWasSrt(false)
+                .availableBalance(balance)
+                .segmentCredits(segCredits)
+                .build();
+    }
+
     public VoiceDialogueResponse synthesizeDialogue(User user, VoiceDialogueRequest req) {
         List<VoiceDialogueRequest.DialogueTurn> turns = req.getTurns() != null ? req.getTurns() : List.of();
         if (turns.isEmpty()) {
             throw new IllegalArgumentException("Cần ít nhất 1 lượt hội thoại để tạo âm thanh.");
         }
+        if (turns.size() > 100) {
+            throw new IllegalArgumentException("Hội thoại hỗ trợ tối đa 100 lượt thoại mỗi lần.");
+        }
+
+        int totalChars = 0;
+        for (VoiceDialogueRequest.DialogueTurn turn : turns) {
+            String clean = turn.getText() != null ? turn.getText().trim() : "";
+            totalChars += clean.codePointCount(0, clean.length());
+        }
+        if (totalChars > 20_000) {
+            throw new IllegalArgumentException("Tổng nội dung hội thoại vượt quá giới hạn 20.000 ký tự.");
+        }
+
+        boolean exportSrt = Boolean.TRUE.equals(req.getExportSrt());
+        double pauseSeconds = req.getPauseSeconds() != null ? Math.max(0.0, Math.min(3.0, req.getPauseSeconds())) : 0.35;
 
         List<VoiceDialogueResponse.TurnResult> results = new ArrayList<>();
         List<String> audioUrls = new ArrayList<>();
         double totalDuration = 0.0;
         BigDecimal totalCost = BigDecimal.ZERO;
         boolean anyFallback = false;
+        boolean anySuccess = false;
+        int failedCount = 0;
+        String firstFailureMsg = null;
 
         for (int i = 0; i < turns.size(); i++) {
             VoiceDialogueRequest.DialogueTurn turn = turns.get(i);
-            VoiceSynthesizeResponse synth = synthesize(user, VoiceSynthesizeRequest.builder()
-                    .provider(turn.getProvider() != null ? turn.getProvider() : "leonix-free")
-                    .modelId(turn.getModelId())
-                    .voiceId(turn.getVoiceId())
-                    .languageCode(turn.getLanguageCode() != null ? turn.getLanguageCode() : "vi")
-                    .text(turn.getText())
-                    .speed(turn.getSpeed())
-                    .pitch(turn.getPitch())
-                    .emotion(turn.getEmotion())
-                    .exportSrt(false)
-                    .build());
+            String speakerLabel = turn.getSpeakerName() != null && !turn.getSpeakerName().isBlank()
+                    ? turn.getSpeakerName().trim() : ("Speaker " + (i + 1));
+            try {
+                VoiceSynthesizeResponse synth = synthesize(user, VoiceSynthesizeRequest.builder()
+                        .provider(turn.getProvider() != null ? turn.getProvider() : "leonix-free")
+                        .modelId(turn.getModelId())
+                        .voiceId(turn.getVoiceId())
+                        .languageCode(turn.getLanguageCode() != null ? turn.getLanguageCode() : "vi")
+                        .text(turn.getText())
+                        .speed(turn.getSpeed())
+                        .pitch(turn.getPitch())
+                        .emotion(turn.getEmotion())
+                        .exportSrt(exportSrt)
+                        .build());
 
-            results.add(VoiceDialogueResponse.TurnResult.builder()
-                    .index(i)
-                    .speakerName(turn.getSpeakerName() != null && !turn.getSpeakerName().isBlank()
-                            ? turn.getSpeakerName().trim() : ("Nhân vật " + (i + 1)))
-                    .audioUrl(synth.getAudioUrl())
-                    .durationSeconds(synth.getDurationSeconds())
-                    .costCredits(synth.getCostCredits() != null ? synth.getCostCredits() : BigDecimal.ZERO)
-                    .timedFallback(synth.isTimedFallback())
-                    .note(synth.getNote())
-                    .build());
+                results.add(VoiceDialogueResponse.TurnResult.builder()
+                        .index(i)
+                        .speakerName(speakerLabel)
+                        .status("COMPLETED")
+                        .audioUrl(synth.getAudioUrl())
+                        .durationSeconds(synth.getDurationSeconds())
+                        .costCredits(synth.getCostCredits() != null ? synth.getCostCredits() : BigDecimal.ZERO)
+                        .timedFallback(synth.isTimedFallback())
+                        .note(synth.getNote())
+                        .build());
 
-            if (synth.getAudioUrl() != null && !synth.getAudioUrl().isBlank()) {
-                audioUrls.add(synth.getAudioUrl());
-            }
-            totalDuration += synth.getDurationSeconds();
-            if (synth.getCostCredits() != null) {
-                totalCost = totalCost.add(synth.getCostCredits());
-            }
-            if (synth.isTimedFallback()) {
-                anyFallback = true;
+                anySuccess = true;
+                if (synth.getAudioUrl() != null && !synth.getAudioUrl().isBlank()) {
+                    audioUrls.add(synth.getAudioUrl());
+                }
+                totalDuration += synth.getDurationSeconds();
+                if (synth.getCostCredits() != null) {
+                    totalCost = totalCost.add(synth.getCostCredits());
+                }
+                if (synth.isTimedFallback()) {
+                    anyFallback = true;
+                }
+            } catch (Exception ex) {
+                failedCount++;
+                if (firstFailureMsg == null) {
+                    firstFailureMsg = ex.getMessage();
+                }
+                results.add(VoiceDialogueResponse.TurnResult.builder()
+                        .index(i)
+                        .speakerName(speakerLabel)
+                        .status("FAILED")
+                        .errorMessage(ex.getMessage())
+                        .durationSeconds(0.0)
+                        .costCredits(BigDecimal.ZERO)
+                        .build());
             }
         }
 
-        double pauseSeconds = req.getPauseSeconds() != null ? Math.max(0.0, Math.min(5.0, req.getPauseSeconds())) : 0.35;
+        if (!anySuccess && firstFailureMsg != null) {
+            throw new IllegalStateException(firstFailureMsg);
+        }
+
         String mergedUrl = null;
-        if (Boolean.TRUE.equals(req.getMergeAudio()) && !audioUrls.isEmpty()) {
+        if (failedCount == 0 && Boolean.TRUE.equals(req.getMergeAudio()) && !audioUrls.isEmpty()) {
             if (audioUrls.size() == 1) {
                 mergedUrl = audioUrls.get(0);
             } else if (ffmpegMediaService != null && ffmpegMediaService.isAvailable()) {
@@ -456,15 +533,81 @@ public class VoiceService {
             }
         }
 
+        String transcriptSrt = null;
+        if (exportSrt && failedCount == 0) {
+            transcriptSrt = buildDialogueSrt(turns, results, pauseSeconds);
+        }
+
+        String recordedJobUuid = null;
+        if (mergedUrl != null && aiJobService != null) {
+            VoiceDialogueRequest.DialogueTurn firstTurn = turns.get(0);
+            String summaryPrompt = turns.stream()
+                    .map(t -> (t.getSpeakerName() != null ? t.getSpeakerName() + ": " : "") + t.getText())
+                    .collect(java.util.stream.Collectors.joining("\n"));
+            AiJobResponse jobResp = aiJobService.recordCompletedLocalJob(
+                    user,
+                    "VOICE",
+                    "dialogue",
+                    firstTurn.getModelId(),
+                    firstTurn.getProvider(),
+                    req.getName() != null && !req.getName().isBlank() ? req.getName().trim() + "\n" + summaryPrompt : summaryPrompt,
+                    mergedUrl,
+                    transcriptSrt,
+                    totalCost
+            );
+            if (jobResp != null) {
+                recordedJobUuid = jobResp.getJobUuid();
+            }
+        }
+
         Wallet w = walletService.getOrCreateWallet(user);
         return VoiceDialogueResponse.builder()
+                .jobUuid(recordedJobUuid)
                 .mergedAudioUrl(mergedUrl)
+                .transcriptSrt(transcriptSrt)
+                .totalCharacters(totalChars)
+                .includesCaptionsSurcharge(exportSrt && totalCost.signum() > 0)
                 .totalDurationSeconds(totalDuration)
                 .totalCostCredits(totalCost)
                 .availableBalance(w.getAvailable())
                 .timedFallback(anyFallback)
                 .turns(results)
                 .build();
+    }
+
+    private static String buildDialogueSrt(
+            List<VoiceDialogueRequest.DialogueTurn> turns,
+            List<VoiceDialogueResponse.TurnResult> results,
+            double pauseSeconds
+    ) {
+        StringBuilder sb = new StringBuilder();
+        double cursorSec = 0.0;
+        int cue = 1;
+        for (int i = 0; i < results.size(); i++) {
+            VoiceDialogueResponse.TurnResult r = results.get(i);
+            String lineText = i < turns.size() && turns.get(i).getText() != null
+                    ? turns.get(i).getText().trim()
+                    : "";
+            if (lineText.isEmpty()) {
+                continue;
+            }
+            double dur = Math.max(0.4, r.getDurationSeconds());
+            double endSec = cursorSec + dur;
+            sb.append(cue++).append('\n')
+                    .append(formatSrtTime(cursorSec)).append(" --> ").append(formatSrtTime(endSec)).append('\n')
+                    .append(r.getSpeakerName()).append(": ").append(lineText).append("\n\n");
+            cursorSec = endSec + pauseSeconds;
+        }
+        return sb.toString().trim();
+    }
+
+    public static String formatSrtTime(double totalSeconds) {
+        long msTotal = Math.max(0L, Math.round(totalSeconds * 1000.0));
+        long hours = msTotal / 3_600_000L;
+        long mins = (msTotal % 3_600_000L) / 60_000L;
+        long secs = (msTotal % 60_000L) / 1000L;
+        long ms = msTotal % 1000L;
+        return String.format(Locale.US, "%02d:%02d:%02d,%03d", hours, mins, secs, ms);
     }
 
     public VoiceSynthesizeResponse synthesize(User user, VoiceSynthesizeRequest req) {
@@ -482,6 +625,12 @@ public class VoiceService {
         boolean isFreeProvider = (provEntity != null && Boolean.TRUE.equals(provEntity.getIsFree()))
                 || provider.contains("free")
                 || "Leonix Free".equalsIgnoreCase(modelId);
+        String effectiveLang = (req.getLanguageCode() != null && !req.getLanguageCode().isBlank())
+                ? req.getLanguageCode().trim()
+                : "vi";
+        if (!isFreeProvider && !VoiceModelHelper.isLanguageSupported(modelId, provider, effectiveLang)) {
+            throw new IllegalArgumentException(VoiceModelHelper.unsupportedLanguageError(modelId, provider, effectiveLang));
+        }
 
         if (hasActiveGatewayUpstream) {
             AiJobResponse job = aiJobService.createVoiceJob(user, CreateVoiceJobRequest.builder()
@@ -759,6 +908,8 @@ public class VoiceService {
                 && (!"elevenlabs".equalsIgnoreCase(p.getId()) || m.getId().toLowerCase(Locale.ROOT).contains("v3"));
         boolean modelSupportsSrt = !Boolean.TRUE.equals(p.getIsFree());
         String desc = "Mô hình " + p.getName() + " (" + m.getId() + ")";
+        List<String> supportedLanguages = VoiceModelHelper.supportedLanguagesForModel(m.getId(), p.getId());
+        List<String> unsupportedLanguages = VoiceModelHelper.unsupportedLanguagesForModel(m.getId(), p.getId());
         if (m.getCapabilities() != null && !m.getCapabilities().isBlank()) {
             try {
                 JsonNode caps = objectMapper.readTree(m.getCapabilities());
@@ -770,6 +921,12 @@ public class VoiceService {
                 }
                 if (caps.has("supportsSrt") && caps.get("supportsSrt").isBoolean()) {
                     modelSupportsSrt = caps.get("supportsSrt").asBoolean();
+                }
+                if (caps.has("supportedLanguages") && caps.get("supportedLanguages").isArray()) {
+                    supportedLanguages = objectMapper.convertValue(caps.get("supportedLanguages"), new TypeReference<List<String>>() {});
+                }
+                if (caps.has("unsupportedLanguages") && caps.get("unsupportedLanguages").isArray()) {
+                    unsupportedLanguages = objectMapper.convertValue(caps.get("unsupportedLanguages"), new TypeReference<List<String>>() {});
                 }
             } catch (Exception ignored) {
             }
@@ -786,6 +943,8 @@ public class VoiceService {
                 .creditsPerChar(perChar)
                 .supportsEmotions(modelSupportsEmotions)
                 .supportsSrt(modelSupportsSrt)
+                .supportedLanguages(supportedLanguages.isEmpty() ? null : supportedLanguages)
+                .unsupportedLanguages(unsupportedLanguages.isEmpty() ? null : unsupportedLanguages)
                 .build();
     }
 
@@ -852,6 +1011,11 @@ public class VoiceService {
     private record UpstreamVoiceEndpointInfo(String baseVoiceUrl, String apiKey) {}
 
     private UpstreamVoiceEndpointInfo findVoiceUpstreamInfo(String provider) {
+        boolean allowJencaFallback = "elevenlabs".equalsIgnoreCase(provider) || "minimax".equalsIgnoreCase(provider);
+        return findVoiceUpstreamInfo(provider, allowJencaFallback);
+    }
+
+    private UpstreamVoiceEndpointInfo findVoiceUpstreamInfo(String provider, boolean allowCrossProviderFallback) {
         List<AiModel> voiceModels = aiModelRepository.findByServiceTypeAndIsActiveTrueOrderByDisplayOrderAsc("VOICE");
         AiUpstreamEndpoint fallbackMatch = null;
         for (AiModel m : voiceModels) {
@@ -870,13 +1034,13 @@ public class VoiceService {
                     if (VoiceModelHelper.resolveVoiceProvider(m, null).equalsIgnoreCase(provider)) {
                         return new UpstreamVoiceEndpointInfo(base, ep.getApiKeyEncrypted());
                     }
-                    if (fallbackMatch == null) {
+                    if (allowCrossProviderFallback && fallbackMatch == null) {
                         fallbackMatch = ep;
                     }
                 }
             }
         }
-        if (fallbackMatch != null) {
+        if (allowCrossProviderFallback && fallbackMatch != null) {
             return new UpstreamVoiceEndpointInfo(deriveVoiceApiBaseUrl(fallbackMatch.getEndpointUrl()), fallbackMatch.getApiKeyEncrypted());
         }
         return null;

@@ -301,12 +301,34 @@ public class DataInitializer implements CommandLineRunner {
                 .displayOrder(4)
                 .build());
 
+        AiProvider elevenProvider = ensureProvider("elevenlabs", "ElevenLabs", "VOICE", false);
+
+        AiModel modelElevenV3 = aiModelRepository.save(AiModel.builder()
+                .id("elevenlabs/eleven-v3")
+                .name("ElevenLabs Eleven v3")
+                .aiProvider(elevenProvider)
+                .serviceType("VOICE")
+                .capabilities("{\"description\":\"Giọng đọc giàu biểu cảm, hỗ trợ Tiếng Việt (vi) và 10 cảm xúc.\",\"supportsEmotions\":true,\"supportsSrt\":true}")
+                .isActive(true)
+                .displayOrder(1)
+                .build());
+
+        AiModel modelElevenFlash = aiModelRepository.save(AiModel.builder()
+                .id("elevenlabs/flash-v2.5")
+                .name("ElevenLabs Flash v2.5")
+                .aiProvider(elevenProvider)
+                .serviceType("VOICE")
+                .capabilities("{\"description\":\"Ưu tiên tốc độ phản hồi nhanh, hỗ trợ Tiếng Việt (0,5 credit/ký tự).\",\"supportsEmotions\":false,\"supportsSrt\":true}")
+                .isActive(true)
+                .displayOrder(2)
+                .build());
+
         AiModel modelVoice = aiModelRepository.save(AiModel.builder()
                 .id("elevenlabs/multilingual-v2")
                 .name("ElevenLabs Multilingual v2")
-                .aiProvider(ensureProvider("elevenlabs", "ElevenLabs", "VOICE", false))
+                .aiProvider(elevenProvider)
                 .serviceType("VOICE")
-                .capabilities("{\"voices\": [\"Rachel\", \"Domi\", \"Bella\", \"Antoni\"]}")
+                .capabilities("{\"description\":\"29 ngôn ngữ (không hỗ trợ Tiếng Việt).\",\"supportsEmotions\":false,\"supportsSrt\":true,\"voices\":[\"Rachel\",\"Domi\",\"Bella\",\"Antoni\"]}")
                 .isActive(true)
                 .displayOrder(5)
                 .build());
@@ -352,6 +374,22 @@ public class DataInitializer implements CommandLineRunner {
                 .supportedResolutions("1024x1024")
                 .supportedAspectRatios("16:9,9:16,1:1,4:3")
                 .dispatchGroup(dgFlux)
+                .isActive(true)
+                .build());
+
+        capabilityRepository.save(AiCapability.builder()
+                .model(modelElevenV3)
+                .capabilityCode("tts")
+                .name("Text to Speech")
+                .dispatchGroup(dgVoice)
+                .isActive(true)
+                .build());
+
+        capabilityRepository.save(AiCapability.builder()
+                .model(modelElevenFlash)
+                .capabilityCode("tts")
+                .name("Text to Speech")
+                .dispatchGroup(dgVoice)
                 .isActive(true)
                 .build());
 
@@ -422,6 +460,22 @@ public class DataInitializer implements CommandLineRunner {
                 .priceUnit("PER_CALL")
                 .sellPrice(new BigDecimal("5.00"))
                 .costPrice(new BigDecimal("2.50"))
+                .build());
+
+        pricingRepository.save(AiModelPricing.builder()
+                .model(modelElevenV3)
+                .capabilityCode("tts")
+                .priceUnit("PER_1K_CHARS")
+                .sellPrice(new BigDecimal("2.00"))
+                .costPrice(new BigDecimal("1.00"))
+                .build());
+
+        pricingRepository.save(AiModelPricing.builder()
+                .model(modelElevenFlash)
+                .capabilityCode("tts")
+                .priceUnit("PER_1K_CHARS")
+                .sellPrice(new BigDecimal("1.00"))
+                .costPrice(new BigDecimal("0.50"))
                 .build());
 
         pricingRepository.save(AiModelPricing.builder()

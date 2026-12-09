@@ -20,6 +20,9 @@ public class VoiceDialogueRequest {
     @Builder.Default
     private Boolean mergeAudio = true;
 
+    @Builder.Default
+    private Boolean exportSrt = false;
+
     @NotEmpty(message = "Cần ít nhất 1 lượt hội thoại")
     @Valid
     private List<DialogueTurn> turns;

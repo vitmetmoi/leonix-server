@@ -14,18 +14,24 @@ import com.example.myapp.features.voice.dto.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
+@AutoConfigureMockMvc
 @Transactional
 class ProviderAndVoiceIntegrationTest {
 
@@ -44,8 +50,11 @@ class ProviderAndVoiceIntegrationTest {
     @Autowired
     private VoiceService voiceService;
 
+    @Autowired
+    private MockMvc mockMvc;
+
     @Test
-    void providerCrudAndVoiceBulkSyncMergeIntoCatalogAndModelFk() {
+    void providerCrudAndVoiceBulkSyncMergeIntoCatalogAndModelFk() throws Exception {
         // 1. Create custom Voice Provider with custom speed/pitch param names
         AdminProviderResponse createdProvider = adminService.saveProvider(AdminProviderRequest.builder()
                 .id("custom-tts")
@@ -168,5 +177,13 @@ class ProviderAndVoiceIntegrationTest {
         assertEquals(1, bulkProviders);
         assertEquals("https://cdn.example.com/custom-tts-v2.png",
                 aiProviderRepository.findById("custom-tts").orElseThrow().getEffectiveAvatarUrl());
+
+        // 7. Public /studio/voice/catalog endpoint must be accessible without authentication (no 403)
+        mockMvc.perform(get("/studio/voice/catalog"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.ready").value(true))
+                .andExpect(jsonPath("$.data.providers").isArray())
+                .andExpect(jsonPath("$.data.providers[?(@.id=='custom-tts')].avatarUrl")
+                        .value("https://cdn.example.com/custom-tts-v2.png"));
     }
 }

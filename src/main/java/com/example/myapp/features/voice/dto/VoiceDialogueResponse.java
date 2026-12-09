@@ -10,7 +10,11 @@ import java.util.List;
 @AllArgsConstructor
 @Builder
 public class VoiceDialogueResponse {
+    private String jobUuid;
     private String mergedAudioUrl;
+    private String transcriptSrt;
+    private int totalCharacters;
+    private boolean includesCaptionsSurcharge;
     private double totalDurationSeconds;
     private BigDecimal totalCostCredits;
     private BigDecimal availableBalance;
@@ -24,6 +28,8 @@ public class VoiceDialogueResponse {
     public static class TurnResult {
         private int index;
         private String speakerName;
+        private String status;
+        private String errorMessage;
         private String audioUrl;
         private double durationSeconds;
         private BigDecimal costCredits;

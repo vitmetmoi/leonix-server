@@ -41,7 +41,30 @@ public class SecurityConfig {
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/auth/**", "/uploads/**", "/static/**", "/error", "/models/**", "/pricing/**", "/wallet/webhook/**", "/prompts/**", "/scripts/config", "/music/categories", "/music/tracks", "/music/tracks/*", "/music/suggest").permitAll()
+                .requestMatchers(
+                    "/auth/**",
+                    "/uploads/**",
+                    "/static/**",
+                    "/error",
+                    "/models/**",
+                    "/pricing/**",
+                    "/wallet/webhook/**",
+                    "/prompts/**",
+                    "/scripts/config",
+                    "/music/categories",
+                    "/music/tracks",
+                    "/music/tracks/*",
+                    "/music/suggest",
+                    "/studio/voice/catalog",
+                    "/studio/voice/voices",
+                    "/studio/voice/languages",
+                    "/studio/voice/quote",
+                    "/studio/voice/dialogue/quote",
+                    "/studio/dub/config",
+                    "/studio/dub/transcribe/quote",
+                    "/studio/dub/quote",
+                    "/studio/marketing/config"
+                ).permitAll()
                 .anyRequest().authenticated()
             )
             .authenticationProvider(authenticationProvider())

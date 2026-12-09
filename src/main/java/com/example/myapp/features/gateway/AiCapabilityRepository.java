@@ -10,5 +10,6 @@ import java.util.Optional;
 public interface AiCapabilityRepository extends JpaRepository<AiCapability, Long> {
     List<AiCapability> findByModelIdAndIsActiveTrue(String modelId);
     Optional<AiCapability> findByModelIdAndCapabilityCodeAndIsActiveTrue(String modelId, String capabilityCode);
+    List<AiCapability> findByCapabilityCodeIgnoreCaseAndIsActiveTrue(String capabilityCode);
     List<AiCapability> findByDispatchGroupId(Long dispatchGroupId);
 }

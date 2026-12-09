@@ -42,7 +42,33 @@ public class MarketingConfigService {
                 .bannerRecommendedModelId(cfg.getBannerRecommendedModelId())
                 .pexelsConfigured(!resolvePexelsApiKey().isBlank())
                 .ffmpegAvailable(ffmpegMediaService.isAvailable())
+                .sttConfigured(cfg.getSttEndpointUrl() != null && !cfg.getSttEndpointUrl().isBlank())
+                .sttCostPerMinute(cfg.getSttCostPerMinute())
                 .build();
+    }
+
+    @Transactional
+    public MarketingFeatureConfig updateSttConfig(
+            String endpointUrl,
+            String apiKey,
+            boolean clearApiKey,
+            String sttModel,
+            BigDecimal costPerMinute
+    ) {
+        MarketingFeatureConfig cfg = getOrCreateConfig();
+        cfg.setSttEndpointUrl(endpointUrl != null && !endpointUrl.isBlank() ? endpointUrl.trim() : null);
+        if (clearApiKey) {
+            cfg.setSttApiKeyEncrypted(null);
+        } else if (apiKey != null && !apiKey.isBlank()) {
+            cfg.setSttApiKeyEncrypted(apiKey.trim());
+        }
+        cfg.setSttModel(sttModel != null && !sttModel.isBlank() ? sttModel.trim() : "whisper-1");
+        if (costPerMinute != null) {
+            cfg.setSttCostPerMinute(costPerMinute.compareTo(BigDecimal.ZERO) < 0 ? BigDecimal.ZERO : costPerMinute);
+        } else {
+            cfg.setSttCostPerMinute(BigDecimal.ZERO);
+        }
+        return configRepository.save(cfg);
     }
 
     public String resolvePexelsApiKey() {

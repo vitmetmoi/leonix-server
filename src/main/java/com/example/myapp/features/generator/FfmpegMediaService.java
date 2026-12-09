@@ -99,7 +99,36 @@ public class FfmpegMediaService {
         CommandResult run(List<String> command, long timeoutSeconds) throws IOException, InterruptedException;
     }
 
-    private record VideoStreamInfo(int width, int height, boolean hasAudio, double durationSeconds) {}
+    public record VideoStreamInfo(int width, int height, boolean hasAudio, double durationSeconds) {}
+
+    public record DubAudioSegment(String audioUrl, double startSec, double endSec, String text) {}
+
+    public record DubRenderSpec(
+            String mediaUrl,
+            String mode,
+            List<DubAudioSegment> segments,
+            boolean muteOriginalAudio,
+            boolean removeVocals,
+            double originalVolume,
+            double voiceVolume,
+            String musicUrl,
+            String trackId,
+            double bgmVolume,
+            boolean burnSubtitles,
+            String aspectRatio,
+            String resolution,
+            boolean karaokeHighlight,
+            String fontName,
+            int fontSizePct,
+            String textColorHex,
+            String highlightColorHex,
+            String outlineColorHex,
+            int outlineThickness,
+            boolean roundedBox,
+            boolean uppercase,
+            int positionPct,
+            String outputStem
+    ) {}
 
     /**
      * Returns true when FFmpeg & FFprobe are enabled and respond cleanly on this host.
@@ -768,6 +797,388 @@ public class FfmpegMediaService {
         } catch (Exception ex) {
             return Integer.toHexString(input.hashCode());
         }
+    }
+
+    public VideoStreamInfo probeMediaUrl(String mediaUrlOrPath) throws IOException {
+        if (!ffmpegEnabled || !isAvailable()) {
+            return new VideoStreamInfo(0, 0, true, DEFAULT_DURATION_SECONDS);
+        }
+        Path path = resolveOrCacheInputMedia(mediaUrlOrPath);
+        if (path == null || !Files.isRegularFile(path)) {
+            throw new IllegalArgumentException("Không tìm thấy tệp media nguồn: " + mediaUrlOrPath);
+        }
+        return inspectVideo(path);
+    }
+
+    public Path extractAudioWavForStt(String mediaUrlOrPath) throws IOException, InterruptedException {
+        if (!ffmpegEnabled || !isAvailable()) {
+            throw new IllegalStateException("FFmpeg chưa sẵn sàng trên máy chủ.");
+        }
+        Path src = resolveOrCacheInputMedia(mediaUrlOrPath);
+        if (src == null || !Files.isRegularFile(src)) {
+            throw new IllegalArgumentException("Không tìm thấy tệp media nguồn.");
+        }
+        VideoStreamInfo info = inspectVideo(src);
+        if (!info.hasAudio()) {
+            throw new IllegalArgumentException("Video nguồn không có track âm thanh để nhận dạng giọng nói.");
+        }
+        Path mediaDir = getUploadRoot().resolve("media").normalize();
+        Files.createDirectories(mediaDir);
+        Path wavOut = mediaDir.resolve(".stt_" + UUID.randomUUID().toString().replace("-", "").substring(0, 10) + ".wav");
+        List<String> cmd = List.of(
+                resolveFfmpegBinary(),
+                "-y", "-hide_banner", "-loglevel", "error",
+                "-i", src.toString(),
+                "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
+                wavOut.toString()
+        );
+        CommandResult res = commandRunner.run(cmd, timeoutSeconds);
+        if (res.exitCode() != 0 || !Files.isRegularFile(wavOut) || Files.size(wavOut) < 256) {
+            deleteQuietly(wavOut);
+            throw new IllegalStateException("Tách âm thanh STT thất bại: " + truncate(res.output(), 200));
+        }
+        return wavOut;
+    }
+
+    public MixOutcome renderDubbedVideo(DubRenderSpec spec) {
+        if (!ffmpegEnabled || !isAvailable()) {
+            return MixOutcome.fail("FFmpeg chưa sẵn sàng trên máy chủ");
+        }
+        if (spec == null || spec.mediaUrl() == null || spec.mediaUrl().isBlank()) {
+            return MixOutcome.fail("Thiếu URL video/audio nguồn");
+        }
+
+        Path mediaDir = getUploadRoot().resolve("media").normalize();
+        try {
+            Files.createDirectories(mediaDir);
+        } catch (IOException ex) {
+            return MixOutcome.fail("Không tạo được thư mục media: " + ex.getMessage());
+        }
+
+        String safeStem = sanitizeStem(spec.outputStem(), "dub");
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String outName = "dub_" + safeStem + "_" + suffix + ".mp4";
+        Path targetPath = mediaDir.resolve(outName);
+        Path tmpOut = mediaDir.resolve(".tmp_" + outName);
+        Path tmpAss = null;
+
+        try {
+            Path srcMedia = resolveOrCacheInputMedia(spec.mediaUrl());
+            if (srcMedia == null || !Files.isRegularFile(srcMedia)) {
+                return MixOutcome.fail("Không tải/đọc được tệp media nguồn");
+            }
+            VideoStreamInfo info = inspectVideo(srcMedia);
+            boolean hasVideoTrack = info.width() > 0 && info.height() > 0;
+            double duration = info.durationSeconds() > 0.2 ? info.durationSeconds() : DEFAULT_DURATION_SECONDS;
+
+            int[] dims = resolveDubTargetDimensions(info, spec.aspectRatio(), spec.resolution());
+            int targetW = dims[0];
+            int targetH = dims[1];
+
+            List<DubAudioSegment> segments = spec.segments() != null ? spec.segments() : List.of();
+            String mode = spec.mode() != null ? spec.mode().trim().toUpperCase(Locale.ROOT) : "DUB";
+            boolean isSubOnly = "SUBTITLE_ONLY".equals(mode);
+
+            List<Path> voicePaths = new ArrayList<>();
+            List<DubAudioSegment> validSegments = new ArrayList<>();
+            if (!isSubOnly) {
+                for (DubAudioSegment seg : segments) {
+                    if (seg == null || seg.audioUrl() == null || seg.audioUrl().isBlank()) {
+                        continue;
+                    }
+                    List<Path> resolvedList = collectLocalAudioPaths(List.of(seg.audioUrl()));
+                    if (!resolvedList.isEmpty()) {
+                        voicePaths.add(resolvedList.get(0));
+                        validSegments.add(seg);
+                    }
+                }
+            }
+
+            Path musicPath = (spec.musicUrl() != null && !spec.musicUrl().isBlank() && clampVolume(spec.bgmVolume()) >= MIN_ACTIVE_VOLUME)
+                    ? ensureMusicCached(spec.musicUrl(), spec.trackId())
+                    : null;
+
+            List<String> cmd = new ArrayList<>();
+            cmd.add(resolveFfmpegBinary());
+            cmd.add("-y");
+            cmd.add("-hide_banner");
+            cmd.add("-loglevel");
+            cmd.add("error");
+
+            int mediaIdx = 0;
+            if (hasVideoTrack) {
+                cmd.add("-i");
+                cmd.add(srcMedia.toString());
+            } else {
+                // Audio-only source: generate dark video backdrop + keep audio from input #1
+                cmd.add("-f");
+                cmd.add("lavfi");
+                cmd.add("-i");
+                cmd.add(String.format(Locale.US, "color=c=0x101419:s=%dx%d:r=30:d=%.2f", targetW, targetH, duration));
+                cmd.add("-i");
+                cmd.add(srcMedia.toString());
+                mediaIdx = 1;
+            }
+
+            int nextIdx = mediaIdx + 1;
+            List<Integer> voiceInputIndices = new ArrayList<>(voicePaths.size());
+            for (Path vp : voicePaths) {
+                cmd.add("-i");
+                cmd.add(vp.toString());
+                voiceInputIndices.add(nextIdx++);
+            }
+
+            int musicInputIdx = -1;
+            if (musicPath != null) {
+                cmd.add("-stream_loop");
+                cmd.add("-1");
+                cmd.add("-i");
+                cmd.add(musicPath.toString());
+                musicInputIdx = nextIdx++;
+            }
+
+            boolean needsVideoReencode = !hasVideoTrack
+                    || spec.burnSubtitles()
+                    || (spec.aspectRatio() != null && !"original".equalsIgnoreCase(spec.aspectRatio()))
+                    || (spec.resolution() != null && !"original".equalsIgnoreCase(spec.resolution()));
+
+            StringBuilder fc = new StringBuilder();
+            if (needsVideoReencode) {
+                fc.append(String.format(Locale.US,
+                        "[0:v]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,setsar=1,format=yuv420p",
+                        targetW, targetH, targetW, targetH));
+                if (spec.burnSubtitles() && !segments.isEmpty()) {
+                    tmpAss = mediaDir.resolve(".tmp_sub_" + suffix + ".ass");
+                    Files.writeString(tmpAss, buildDubAssSubtitle(spec, segments, targetW, targetH), StandardCharsets.UTF_8);
+                    String assEscaped = tmpAss.toAbsolutePath().normalize().toString()
+                            .replace("\\", "/")
+                            .replace(":", "\\:")
+                            .replace("'", "\\'");
+                    fc.append(",ass='").append(assEscaped).append("'");
+                }
+                fc.append("[vout]");
+            }
+
+            List<String> audioLabels = new ArrayList<>();
+            if (info.hasAudio() && !spec.muteOriginalAudio()) {
+                double origVol = Math.max(0.0, Math.min(1.5, spec.originalVolume()));
+                if (origVol >= MIN_ACTIVE_VOLUME) {
+                    if (fc.length() > 0) fc.append(";");
+                    fc.append("[").append(mediaIdx).append(":a]");
+                    if (spec.removeVocals()) {
+                        fc.append("aformat=channel_layouts=stereo,stereotools=mlev=0.015625,");
+                    }
+                    fc.append(String.format(Locale.US, "volume=%.2f[orig_a]", origVol));
+                    audioLabels.add("[orig_a]");
+                }
+            }
+
+            double vVol = Math.max(0.0, Math.min(1.5, spec.voiceVolume() > 0 ? spec.voiceVolume() : 1.0));
+            for (int i = 0; i < voicePaths.size(); i++) {
+                DubAudioSegment seg = validSegments.get(i);
+                int inIdx = voiceInputIndices.get(i);
+                String label = "[vseg" + i + "]";
+                if (fc.length() > 0) fc.append(";");
+                fc.append("[").append(inIdx).append(":a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo");
+
+                if ("DUB".equals(mode) && seg.endSec() > seg.startSec()) {
+                    double segActualDur = inspectVideo(voicePaths.get(i)).durationSeconds();
+                    double slotDur = Math.max(0.25, seg.endSec() - seg.startSec());
+                    if (segActualDur > slotDur * 1.04) {
+                        double tempo = Math.min(4.0, segActualDur / slotDur);
+                        appendAtempoFilters(fc, tempo);
+                    }
+                }
+                long delayMs = Math.max(0L, Math.round(seg.startSec() * 1000.0));
+                if (delayMs > 0) {
+                    fc.append(",adelay=").append(delayMs).append("|").append(delayMs);
+                }
+                fc.append(String.format(Locale.US, ",volume=%.2f%s", vVol, label));
+                audioLabels.add(label);
+            }
+
+            if (musicInputIdx >= 0) {
+                double bVol = clampVolume(spec.bgmVolume());
+                if (fc.length() > 0) fc.append(";");
+                fc.append(String.format(Locale.US, "[%d:a]aresample=44100,volume=%.3f[bgm_a]", musicInputIdx, bVol));
+                audioLabels.add("[bgm_a]");
+            }
+
+            String audioMap = null;
+            if (audioLabels.size() == 1) {
+                audioMap = audioLabels.get(0);
+            } else if (audioLabels.size() > 1) {
+                if (fc.length() > 0) fc.append(";");
+                for (String lbl : audioLabels) {
+                    fc.append(lbl);
+                }
+                fc.append("amix=inputs=").append(audioLabels.size())
+                        .append(":duration=first:dropout_transition=0:normalize=0[aout]");
+                audioMap = "[aout]";
+            }
+
+            if (fc.length() > 0) {
+                cmd.add("-filter_complex");
+                cmd.add(fc.toString());
+            }
+
+            cmd.add("-map");
+            cmd.add(needsVideoReencode ? "[vout]" : "0:v");
+
+            if (audioMap != null) {
+                cmd.add("-map");
+                cmd.add(audioMap);
+                cmd.add("-c:a");
+                cmd.add("aac");
+                cmd.add("-b:a");
+                cmd.add("192k");
+            } else {
+                cmd.add("-an");
+            }
+
+            if (needsVideoReencode) {
+                cmd.add("-c:v");
+                cmd.add("libx264");
+                cmd.add("-preset");
+                cmd.add("veryfast");
+                cmd.add("-crf");
+                cmd.add("21");
+            } else {
+                cmd.add("-c:v");
+                cmd.add("copy");
+            }
+            cmd.add("-t");
+            cmd.add(String.format(Locale.US, "%.2f", duration));
+            cmd.add("-movflags");
+            cmd.add("+faststart");
+            cmd.add(tmpOut.toString());
+
+            CommandResult res = commandRunner.run(cmd, Math.max(timeoutSeconds, 180L));
+            if (res.exitCode() != 0 || !Files.isRegularFile(tmpOut) || Files.size(tmpOut) < 1024) {
+                return MixOutcome.fail("FFmpeg xuất video lồng tiếng thất bại: " + truncate(res.output(), 220));
+            }
+            Files.move(tmpOut, targetPath, StandardCopyOption.REPLACE_EXISTING);
+            return MixOutcome.ok("/uploads/media/" + outName);
+        } catch (Exception ex) {
+            log.warn("Dub video render failed: {}", ex.getMessage());
+            return MixOutcome.fail("Lỗi xử lý FFmpeg lồng tiếng: " + ex.getMessage());
+        } finally {
+            deleteQuietly(tmpOut);
+            deleteQuietly(tmpAss);
+        }
+    }
+
+    private Path resolveOrCacheInputMedia(String mediaUrl) throws IOException {
+        Path local = resolveLocalUploadPath(mediaUrl);
+        if (local != null && Files.isRegularFile(local)) {
+            return local;
+        }
+        String lower = mediaUrl.toLowerCase(Locale.ROOT);
+        if (lower.matches(".*\\.(mp3|wav|m4a|ogg|aac|flac)(\\?.*)?$")) {
+            return resolveOrCacheRemoteAudio(mediaUrl);
+        }
+        return resolveOrCacheRemoteVideo(mediaUrl);
+    }
+
+    private static int[] resolveDubTargetDimensions(VideoStreamInfo info, String aspectRatio, String resolution) {
+        int srcW = info.width() > 0 ? info.width() : 1280;
+        int srcH = info.height() > 0 ? info.height() : 720;
+        int baseShort = "1080p".equalsIgnoreCase(resolution) ? 1080
+                : "720p".equalsIgnoreCase(resolution) ? 720
+                : Math.min(srcW, srcH);
+
+        if ("9:16".equals(aspectRatio)) {
+            return new int[]{ensureEven(baseShort), ensureEven((int) Math.round(baseShort * 16.0 / 9.0))};
+        }
+        if ("16:9".equals(aspectRatio)) {
+            return new int[]{ensureEven((int) Math.round(baseShort * 16.0 / 9.0)), ensureEven(baseShort)};
+        }
+        if ("1:1".equals(aspectRatio)) {
+            return new int[]{ensureEven(baseShort), ensureEven(baseShort)};
+        }
+        if ("720p".equalsIgnoreCase(resolution) || "1080p".equalsIgnoreCase(resolution)) {
+            double scale = (double) baseShort / Math.max(1, Math.min(srcW, srcH));
+            return new int[]{ensureEven((int) Math.round(srcW * scale)), ensureEven((int) Math.round(srcH * scale))};
+        }
+        return new int[]{ensureEven(srcW), ensureEven(srcH)};
+    }
+
+    private static void appendAtempoFilters(StringBuilder fc, double factor) {
+        double remaining = factor;
+        while (remaining > 2.0) {
+            fc.append(",atempo=2.0");
+            remaining /= 2.0;
+        }
+        if (remaining > 1.01) {
+            fc.append(String.format(Locale.US, ",atempo=%.3f", remaining));
+        }
+    }
+
+    private static String buildDubAssSubtitle(DubRenderSpec spec, List<DubAudioSegment> segments, int w, int h) {
+        String font = (spec.fontName() != null && !spec.fontName().isBlank()) ? spec.fontName().trim() : "Arial";
+        double scalePct = Math.max(60, Math.min(180, spec.fontSizePct() > 0 ? spec.fontSizePct() : 100));
+        int fontSize = Math.max(18, (int) Math.round(h * 0.044 * (scalePct / 100.0)));
+        String primaryAss = hexToAssColor(spec.karaokeHighlight() ? spec.highlightColorHex() : spec.textColorHex(), "&H00FFFFFF");
+        String secondaryAss = hexToAssColor(spec.textColorHex(), "&H00FFFFFF");
+        String outlineAss = hexToAssColor(spec.outlineColorHex(), "&H00000000");
+        int borderStyle = spec.roundedBox() ? 3 : 1;
+        int outline = Math.max(0, Math.min(10, spec.outlineThickness() > 0 ? spec.outlineThickness() / 8 : 2));
+        int posPct = Math.max(5, Math.min(96, spec.positionPct() > 0 ? spec.positionPct() : 84));
+        int marginV = Math.max(16, (int) Math.round((100 - posPct) / 100.0 * h * 0.85));
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("[Script Info]\nScriptType: v4.00+\nPlayResX: ").append(w).append("\nPlayResY: ").append(h).append("\nWrapStyle: 2\n\n");
+        sb.append("[V4+ Styles]\n");
+        sb.append("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n");
+        sb.append(String.format(Locale.US,
+                "Style: Default,%s,%d,%s,%s,%s,&H80000000,1,0,0,0,100,100,0,0,%d,%d,0,2,24,24,%d,1\n\n",
+                font, fontSize, primaryAss, secondaryAss, outlineAss, borderStyle, outline, marginV));
+        sb.append("[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n");
+
+        for (DubAudioSegment seg : segments) {
+            if (seg == null || seg.text() == null || seg.text().isBlank()) continue;
+            String rawText = spec.uppercase() ? seg.text().trim().toUpperCase(Locale.ROOT) : seg.text().trim();
+            String safeText = rawText.replace("\r", "").replace("\n", "\\N").replace("{", "").replace("}", "");
+            if (spec.karaokeHighlight()) {
+                String[] words = safeText.split("\\s+");
+                long totalCs = Math.max(10L, Math.round((seg.endSec() - seg.startSec()) * 100.0));
+                long perWordCs = Math.max(5L, totalCs / Math.max(1, words.length));
+                StringBuilder kText = new StringBuilder();
+                for (int i = 0; i < words.length; i++) {
+                    if (i > 0) kText.append(' ');
+                    kText.append("{\\kf").append(perWordCs).append('}').append(words[i]);
+                }
+                safeText = kText.toString();
+            }
+            sb.append("Dialogue: 0,")
+                    .append(formatAssTime(seg.startSec())).append(',')
+                    .append(formatAssTime(Math.max(seg.startSec() + 0.2, seg.endSec())))
+                    .append(",Default,,0,0,0,,").append(safeText).append('\n');
+        }
+        return sb.toString();
+    }
+
+    private static String hexToAssColor(String hex, String fallback) {
+        if (hex == null || hex.isBlank()) return fallback;
+        String clean = hex.trim().replace("#", "");
+        if (clean.length() != 6) return fallback;
+        try {
+            String r = clean.substring(0, 2);
+            String g = clean.substring(2, 4);
+            String b = clean.substring(4, 6);
+            return ("&H00" + b + g + r).toUpperCase(Locale.ROOT);
+        } catch (Exception ex) {
+            return fallback;
+        }
+    }
+
+    private static String formatAssTime(double totalSeconds) {
+        long csTotal = Math.max(0L, Math.round(totalSeconds * 100.0));
+        long h = csTotal / 360_000L;
+        long m = (csTotal % 360_000L) / 6000L;
+        long s = (csTotal % 6000L) / 100L;
+        long cs = csTotal % 100L;
+        return String.format(Locale.US, "%d:%02d:%02d.%02d", h, m, s, cs);
     }
 
     /**

@@ -16,4 +16,6 @@ public class MarketingConfigDto {
     private String bannerRecommendedModelId;
     private boolean pexelsConfigured;
     private boolean ffmpegAvailable;
+    private boolean sttConfigured;
+    private BigDecimal sttCostPerMinute;
 }

@@ -49,6 +49,20 @@ public class MarketingFeatureConfig {
     @Column(name = "pexels_api_key_encrypted", length = 500)
     private String pexelsApiKeyEncrypted;
 
+    @Column(name = "stt_endpoint_url", length = 500)
+    private String sttEndpointUrl;
+
+    @Column(name = "stt_api_key_encrypted", length = 500)
+    private String sttApiKeyEncrypted;
+
+    @Builder.Default
+    @Column(name = "stt_model", nullable = false, length = 120)
+    private String sttModel = "whisper-1";
+
+    @Builder.Default
+    @Column(name = "stt_cost_per_minute", nullable = false, precision = 12, scale = 2)
+    private BigDecimal sttCostPerMinute = BigDecimal.ZERO;
+
     @Builder.Default
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt = LocalDateTime.now();

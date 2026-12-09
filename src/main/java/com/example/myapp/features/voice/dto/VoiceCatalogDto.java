@@ -59,6 +59,8 @@ public class VoiceCatalogDto {
         private double creditsPerChar;
         private boolean supportsEmotions;
         private boolean supportsSrt;
+        private List<String> supportedLanguages;
+        private List<String> unsupportedLanguages;
     }
 
     @Data

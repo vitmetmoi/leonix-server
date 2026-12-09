@@ -213,4 +213,33 @@ class VoiceFeaturesTest {
         verify(walletService, times(1)).reserveCredits(eq(user), eq(new BigDecimal("99.00")), anyString());
         verify(walletService, times(1)).settleCredits(eq(user), eq(new BigDecimal("99.00")), anyString());
     }
+
+    @Test
+    void elevenLabsModelAliasesAndLanguageSupportValidationWork() {
+        assertEquals("eleven_v3", VoiceModelHelper.resolveUpstreamVoiceModelId("elevenlabs/eleven-v3", "elevenlabs"));
+        assertEquals("eleven_v3", VoiceModelHelper.resolveUpstreamVoiceModelId("elevenlabs/v3", "elevenlabs"));
+        assertEquals("eleven_flash_v2_5", VoiceModelHelper.resolveUpstreamVoiceModelId("elevenlabs/flash-v2.5", "elevenlabs"));
+        assertEquals("eleven_multilingual_v2", VoiceModelHelper.resolveUpstreamVoiceModelId("elevenlabs/multilingual-v2", "elevenlabs"));
+
+        assertFalse(VoiceModelHelper.isLanguageSupported("elevenlabs/multilingual-v2", "elevenlabs", "vi"));
+        assertTrue(VoiceModelHelper.isLanguageSupported("elevenlabs/multilingual-v2", "elevenlabs", "en"));
+        assertTrue(VoiceModelHelper.isLanguageSupported("elevenlabs/eleven-v3", "elevenlabs", "vi"));
+        assertTrue(VoiceModelHelper.isLanguageSupported("elevenlabs/flash-v2.5", "elevenlabs", "vi"));
+
+        VoiceService service = new VoiceService(
+                mock(AiModelRepository.class), mock(AiProviderRepository.class), mock(AiVoiceRepository.class),
+                mock(AiCapabilityRepository.class), mock(AiModelPricingRepository.class), mock(AiUpstreamEndpointRepository.class),
+                mock(AiJobService.class), mock(AiJobPollingScheduler.class), mock(FfmpegMediaService.class),
+                mock(WalletService.class), new RestTemplate(), new ObjectMapper(),
+                mock(MarketingConfigService.class), mock(MarketingLlmHelper.class)
+        );
+        User user = User.builder().id(8L).email("v@test.com").build();
+        assertThrows(IllegalArgumentException.class, () -> service.synthesize(user, VoiceSynthesizeRequest.builder()
+                .provider("elevenlabs")
+                .modelId("elevenlabs/multilingual-v2")
+                .voiceId("DjY392W4TymVhSsT96jM")
+                .languageCode("vi")
+                .text("Xin chào!")
+                .build()));
+    }
 }

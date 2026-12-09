@@ -204,6 +204,17 @@ public class AiJobServiceImpl implements AiJobService {
                 ? request.getProvider().trim().toLowerCase(Locale.ROOT)
                 : "elevenlabs";
         AiModel model = getOrRegisterModel(request.getModel(), "VOICE", defaultProvider);
+        String resolvedProvider = VoiceModelHelper.resolveVoiceProvider(model, request.getProvider());
+        String requestedLang = (request.getLanguage() != null && !request.getLanguage().isBlank())
+                ? request.getLanguage().trim()
+                : "vi";
+        if (!VoiceModelHelper.isLanguageSupported(model.getId(), resolvedProvider, requestedLang)) {
+            throw new IllegalArgumentException(VoiceModelHelper.unsupportedLanguageError(
+                    model.getName() != null ? model.getName() : model.getId(),
+                    resolvedProvider,
+                    requestedLang
+            ));
+        }
         Project project = getProjectIfPresent(request.getProjectId(), user);
 
         int charCount = request.getText() != null ? request.getText().length() : 0;
@@ -372,6 +383,47 @@ public class AiJobServiceImpl implements AiJobService {
         if (job.getCostCredits() != null && job.getCostCredits().signum() > 0) {
             walletService.refundCredits(job.getUser(), job.getCostCredits(), job.getJobUuid());
         }
+    }
+
+    @Override
+    @Transactional
+    public AiJobResponse recordCompletedLocalJob(
+            User user,
+            String serviceType,
+            String inputMode,
+            String modelId,
+            String defaultProvider,
+            String prompt,
+            String outputMediaUrl,
+            String transcriptSrt,
+            BigDecimal costCredits
+    ) {
+        if (user == null || outputMediaUrl == null || outputMediaUrl.isBlank()) {
+            return null;
+        }
+        String normService = (serviceType == null || serviceType.isBlank()) ? "VOICE" : serviceType.trim().toUpperCase(Locale.ROOT);
+        String safeModelId = (modelId == null || modelId.isBlank()) ? "Leonix Free" : modelId.trim();
+        AiModel model = getOrRegisterModel(safeModelId, normService, defaultProvider);
+        String jobUuid = "job_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        String safePrompt = prompt != null && !prompt.isBlank() ? prompt : ("Generated " + inputMode);
+
+        AiJob job = AiJob.builder()
+                .jobUuid(jobUuid)
+                .user(user)
+                .model(model)
+                .serviceType(normService)
+                .inputMode(inputMode != null ? inputMode : "tts")
+                .prompt(safePrompt.length() > 4000 ? safePrompt.substring(0, 4000) : safePrompt)
+                .status("COMPLETED")
+                .progress(100)
+                .costCredits(costCredits != null ? costCredits : BigDecimal.ZERO)
+                .outputMediaUrl(outputMediaUrl)
+                .transcriptSrt(transcriptSrt)
+                .finishedAt(LocalDateTime.now())
+                .build();
+        AiJob saved = aiJobRepository.save(job);
+        createMediaAsset(user, null, saved, normService, outputMediaUrl, safePrompt);
+        return mapToJobResponse(saved);
     }
 
     /**

@@ -75,6 +75,18 @@ public class VoiceController {
         return ResponseEntity.ok(ApiResponse.success(voiceService.enhanceEmotions(user, request)));
     }
 
+    @PostMapping("/dialogue/quote")
+    public ResponseEntity<ApiResponse<VoiceQuoteResponse>> quoteDialogue(
+            @RequestBody VoiceDialogueRequest request
+    ) {
+        User user = null;
+        try {
+            user = authService.getCurrentUser();
+        } catch (Exception ignored) {
+        }
+        return ResponseEntity.ok(ApiResponse.success(voiceService.quoteDialogue(user, request)));
+    }
+
     @PostMapping("/dialogue")
     public ResponseEntity<ApiResponse<VoiceDialogueResponse>> synthesizeDialogue(
             @Valid @RequestBody VoiceDialogueRequest request
