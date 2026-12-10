@@ -212,4 +212,105 @@ class FfmpegMediaServiceTest {
         assertTrue(outcome.outputUrl().startsWith("/uploads/media/final_sales_123_"));
         assertTrue(recorded.stream().anyMatch(c -> String.join(" ", c).contains("anullsrc")));
     }
+
+    @Test
+    void cleanMetadataAndEnhanceVideo_buildExpectedFfmpegArgs() throws Exception {
+        Path mediaDir = Files.createDirectories(tempDir.resolve("media"));
+        Path src = Files.write(mediaDir.resolve("src_vid.mp4"), new byte[1024]);
+        Path cleaned = tempDir.resolve("cleaned.mp4");
+        Path enhanced = tempDir.resolve("enhanced.mp4");
+
+        List<List<String>> recorded = new ArrayList<>();
+        FfmpegMediaService.CommandRunner runner = (cmd, timeout) -> {
+            recorded.add(cmd);
+            String joined = String.join(" ", cmd);
+            if (cmd.contains("-version")) return new FfmpegMediaService.CommandResult(0, "ffmpeg 7");
+            if (joined.contains("stream=width,height")) return new FfmpegMediaService.CommandResult(0, "1920x1080");
+            if (joined.contains("stream=codec_type")) return new FfmpegMediaService.CommandResult(0, "audio");
+            if (joined.contains("format=duration")) return new FfmpegMediaService.CommandResult(0, "12.0");
+            Files.write(Path.of(cmd.get(cmd.size() - 1)), new byte[2048]);
+            return new FfmpegMediaService.CommandResult(0, "");
+        };
+
+        FfmpegMediaService service = new FfmpegMediaService(
+                new RestTemplate(), tempDir.toString(), true, "ffmpeg", "ffprobe", 60, runner
+        );
+
+        FfmpegMediaService.MixOutcome metaOut = service.cleanAndRewriteVideoMetadata(
+                src, cleaned, java.util.Map.of("title", "LeoNix", "artist", "Studio"), true
+        );
+        assertTrue(metaOut.success());
+        assertTrue(recorded.stream().anyMatch(c ->
+                String.join(" ", c).contains("-map_metadata -1")
+                        && String.join(" ", c).contains("filter_units=remove_types=6")));
+
+        recorded.clear();
+        FfmpegMediaService.MixOutcome enhOut = service.enhanceVideoFile(src, enhanced, 4, "strong");
+        assertTrue(enhOut.success());
+        assertTrue(recorded.stream().anyMatch(c ->
+                String.join(" ", c).contains("scale=3840:2160:flags=lanczos")
+                        && String.join(" ", c).contains("unsharp=5:5:1.30")));
+    }
+
+    @Test
+    void stitchClipsToFile_mapsPrimaryVideoStreamAndReportsErrorTail() throws Exception {
+        Path mediaDir = Files.createDirectories(tempDir.resolve("media"));
+        Files.write(mediaDir.resolve("clip1.mp4"), new byte[1024]);
+        Files.write(mediaDir.resolve("clip2.mp4"), new byte[1024]);
+
+        List<List<String>> recorded = new ArrayList<>();
+        FfmpegMediaService.CommandRunner okRunner = (cmd, timeout) -> {
+            recorded.add(cmd);
+            String joined = String.join(" ", cmd);
+            if (cmd.contains("-version")) return new FfmpegMediaService.CommandResult(0, "ffmpeg 9.1");
+            if (joined.contains("stream=width,height")) return new FfmpegMediaService.CommandResult(0, "1280x720");
+            if (joined.contains("stream=codec_type")) return new FfmpegMediaService.CommandResult(0, "audio");
+            if (joined.contains("format=duration")) return new FfmpegMediaService.CommandResult(0, "5.0");
+            Files.write(Path.of(cmd.get(cmd.size() - 1)), new byte[2048]);
+            return new FfmpegMediaService.CommandResult(0, "");
+        };
+
+        FfmpegMediaService okService = new FfmpegMediaService(
+                new RestTemplate(), tempDir.toString(), true, "ffmpeg", "ffprobe", 60, okRunner
+        );
+        FfmpegMediaService.MixOutcome okOut = okService.stitchClipsToFile(
+                List.of("/uploads/media/clip1.mp4", "/uploads/media/clip2.mp4"),
+                "16:9",
+                true,
+                "pair"
+        );
+        assertTrue(okOut.success());
+        List<List<String>> segCmds = recorded.stream()
+                .filter(c -> c.contains("-vf"))
+                .toList();
+        assertEquals(2, segCmds.size());
+        for (List<String> c : segCmds) {
+            assertTrue(c.contains("0:v:0"), "Expected -map 0:v:0 to exclude attached_pic thumbnails");
+            assertFalse(c.contains("0:v"), "Should not use wildcard 0:v when attached_pic may exist");
+            assertTrue(c.contains("-hide_banner"));
+        }
+
+        // Verify failure output preserves tail diagnostics instead of only the leading banner
+        String longBanner = "ffmpeg version 9.1-full_build Copyright (c) 2000-2026 " + "x".repeat(400)
+                + "\n[mp4] Actual failure detail at the end";
+        FfmpegMediaService failService = new FfmpegMediaService(
+                new RestTemplate(), tempDir.toString(), true, "ffmpeg", "ffprobe", 60,
+                (cmd, timeout) -> {
+                    String joined = String.join(" ", cmd);
+                    if (cmd.contains("-version")) return new FfmpegMediaService.CommandResult(0, "ok");
+                    if (joined.contains("stream=width,height")) return new FfmpegMediaService.CommandResult(0, "1280x720");
+                    if (joined.contains("stream=codec_type")) return new FfmpegMediaService.CommandResult(0, "audio");
+                    if (joined.contains("format=duration")) return new FfmpegMediaService.CommandResult(0, "5.0");
+                    return new FfmpegMediaService.CommandResult(1, longBanner);
+                }
+        );
+        FfmpegMediaService.MixOutcome failOut = failService.stitchClipsToFile(
+                List.of("/uploads/media/clip1.mp4", "/uploads/media/clip2.mp4"),
+                "16:9",
+                true,
+                "failpair"
+        );
+        assertFalse(failOut.success());
+        assertTrue(failOut.errorMessage().contains("Actual failure detail at the end"));
+    }
 }

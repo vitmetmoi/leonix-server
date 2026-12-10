@@ -1,5 +1,6 @@
 package com.example.myapp.features.workspace.dto;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.constraints.NotBlank;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -17,6 +18,7 @@ public class ProjectCreateRequest {
     @Builder.Default
     private String kind = "STANDARD"; // STANDARD, FLOW_BOARD, SALES_VIDEO, TVC_STUDIO, STORY_ANIMATION, THREADS_CONTENT, DUBBING
 
+    @JsonAlias("coverImageUrl")
     private String coverUrl;
     private String description;
 }

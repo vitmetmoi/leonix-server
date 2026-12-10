@@ -2,6 +2,7 @@ package com.example.myapp.features.library;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -14,6 +15,7 @@ import java.util.Optional;
 public interface MediaAssetRepository extends JpaRepository<MediaAsset, Long> {
     Optional<MediaAsset> findByIdAndUserId(Long id, Long userId);
 
+    @EntityGraph(attributePaths = {"project", "job", "job.model"})
     @Query("SELECT a FROM MediaAsset a WHERE a.user.id = :userId " +
            "AND (:mediaType IS NULL OR a.mediaType = :mediaType) " +
            "AND (:projectId IS NULL OR (a.project IS NOT NULL AND a.project.id = :projectId)) " +
@@ -28,4 +30,8 @@ public interface MediaAssetRepository extends JpaRepository<MediaAsset, Long> {
     );
 
     List<MediaAsset> findByIdInAndUserId(List<Long> ids, Long userId);
+
+    long countByProjectId(Long projectId);
+
+    Optional<MediaAsset> findFirstByProjectIdOrderByCreatedAtDesc(Long projectId);
 }

@@ -238,16 +238,55 @@ public class AdminController {
 
     @GetMapping("/payments")
     public ResponseEntity<ApiResponse<List<AdminPaymentResponse>>> listPayments(
+            @RequestParam(required = false) String query,
+            @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "50") int size
+            @RequestParam(defaultValue = "100") int size
     ) {
-        return ResponseEntity.ok(ApiResponse.success(adminService.listPayments(page, size)));
+        return ResponseEntity.ok(ApiResponse.success(adminService.listPayments(query, status, page, size)));
+    }
+
+    @GetMapping("/payments/{paymentId}")
+    public ResponseEntity<ApiResponse<AdminPaymentResponse>> getPayment(@PathVariable String paymentId) {
+        return ResponseEntity.ok(ApiResponse.success(adminService.getPayment(paymentId)));
+    }
+
+    @PostMapping("/payments")
+    public ResponseEntity<ApiResponse<AdminPaymentResponse>> createPayment(
+            @Valid @RequestBody AdminCreatePaymentRequest request
+    ) {
+        return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED)
+                .body(ApiResponse.success("Đã tạo bản ghi thanh toán", adminService.createPayment(request)));
+    }
+
+    @PutMapping("/payments/{paymentId}")
+    public ResponseEntity<ApiResponse<AdminPaymentResponse>> updatePayment(
+            @PathVariable String paymentId,
+            @RequestBody AdminUpdatePaymentRequest request
+    ) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Đã cập nhật bản ghi thanh toán", adminService.updatePayment(paymentId, request)));
     }
 
     @PostMapping("/payments/{paymentId}/approve")
     public ResponseEntity<ApiResponse<Void>> manualApprovePayment(@PathVariable String paymentId) {
         adminService.manualApprovePayment(paymentId);
         return ResponseEntity.ok(ApiResponse.success("Đã duyệt nạp tiền thủ công", null));
+    }
+
+    @PostMapping("/payments/{paymentId}/cancel")
+    public ResponseEntity<ApiResponse<Void>> cancelPayment(@PathVariable String paymentId) {
+        adminService.cancelPayment(paymentId);
+        return ResponseEntity.ok(ApiResponse.success("Đã hủy đơn thanh toán", null));
+    }
+
+    @DeleteMapping("/payments/{paymentId}")
+    public ResponseEntity<ApiResponse<Void>> deletePayment(
+            @PathVariable String paymentId,
+            @RequestParam(defaultValue = "false") boolean force
+    ) {
+        adminService.deletePayment(paymentId, force);
+        return ResponseEntity.ok(ApiResponse.success("Đã xóa bản ghi thanh toán", null));
     }
 
     @GetMapping("/pricing")

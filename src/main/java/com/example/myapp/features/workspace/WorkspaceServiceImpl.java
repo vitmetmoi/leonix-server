@@ -2,6 +2,9 @@ package com.example.myapp.features.workspace;
 
 import com.example.myapp.exception.ResourceNotFoundException;
 import com.example.myapp.features.auth.User;
+import com.example.myapp.features.generator.AiJobRepository;
+import com.example.myapp.features.library.MediaAsset;
+import com.example.myapp.features.library.MediaAssetRepository;
 import com.example.myapp.features.workspace.dto.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -18,6 +21,8 @@ public class WorkspaceServiceImpl implements WorkspaceService {
 
     private final ProjectRepository projectRepository;
     private final PromptTemplateRepository promptTemplateRepository;
+    private final MediaAssetRepository mediaAssetRepository;
+    private final AiJobRepository aiJobRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -34,13 +39,36 @@ public class WorkspaceServiceImpl implements WorkspaceService {
         Project project = Project.builder()
                 .user(user)
                 .name(request.getName().trim())
-                .kind(request.getKind() != null ? request.getKind() : "STANDARD")
+                .kind(request.getKind() != null && !request.getKind().isBlank() ? request.getKind().trim() : "STANDARD")
                 .coverUrl(request.getCoverUrl())
                 .description(request.getDescription())
                 .build();
 
         Project saved = projectRepository.save(project);
         log.info("Created project '{}' (id: {}) for user: {}", saved.getName(), saved.getId(), user.getEmail());
+        return mapToProjectResponse(saved);
+    }
+
+    @Override
+    @Transactional
+    public ProjectResponse updateProject(User user, Long projectId, ProjectUpdateRequest request) {
+        Project project = projectRepository.findByIdAndUserId(projectId, user.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Project", "id", projectId));
+        if (request != null) {
+            if (request.getName() != null && !request.getName().isBlank()) {
+                project.setName(request.getName().trim());
+            }
+            if (request.getKind() != null && !request.getKind().isBlank()) {
+                project.setKind(request.getKind().trim());
+            }
+            if (request.getDescription() != null) {
+                project.setDescription(request.getDescription().trim());
+            }
+            if (request.getCoverUrl() != null) {
+                project.setCoverUrl(request.getCoverUrl().trim());
+            }
+        }
+        Project saved = projectRepository.save(project);
         return mapToProjectResponse(saved);
     }
 
@@ -100,12 +128,27 @@ public class WorkspaceServiceImpl implements WorkspaceService {
     }
 
     private ProjectResponse mapToProjectResponse(Project project) {
+        long jobsCount = aiJobRepository.countByProjectId(project.getId());
+        long assetsCount = mediaAssetRepository.countByProjectId(project.getId());
+        String resolvedCover = project.getCoverUrl();
+        if (resolvedCover == null || resolvedCover.isBlank()) {
+            resolvedCover = mediaAssetRepository.findFirstByProjectIdOrderByCreatedAtDesc(project.getId())
+                    .map(a -> {
+                        if (a.getThumbnailUrl() != null && !a.getThumbnailUrl().isBlank()) {
+                            return a.getThumbnailUrl();
+                        }
+                        return "IMAGE".equalsIgnoreCase(a.getMediaType()) ? a.getUrl() : null;
+                    })
+                    .orElse(null);
+        }
         return ProjectResponse.builder()
                 .id(project.getId())
                 .name(project.getName())
                 .kind(project.getKind())
-                .coverUrl(project.getCoverUrl())
+                .coverUrl(resolvedCover)
                 .description(project.getDescription())
+                .jobsCount(jobsCount)
+                .assetsCount(assetsCount)
                 .createdAt(project.getCreatedAt())
                 .updatedAt(project.getUpdatedAt())
                 .build();

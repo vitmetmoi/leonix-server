@@ -29,6 +29,12 @@ public interface AdminService {
     void toggleUpstreamStatus(Long endpointId, Boolean isActive);
     void deleteUpstreamEndpoint(Long id);
     List<AdminPaymentResponse> listPayments(int page, int size);
+    List<AdminPaymentResponse> listPayments(String query, String status, int page, int size);
+    AdminPaymentResponse getPayment(String paymentId);
+    AdminPaymentResponse createPayment(AdminCreatePaymentRequest request);
+    AdminPaymentResponse updatePayment(String paymentId, AdminUpdatePaymentRequest request);
+    void cancelPayment(String paymentId);
+    void deletePayment(String paymentId, boolean force);
     void manualApprovePayment(String paymentId);
     List<AiModelPricing> listPricing();
     AiModelPricing savePricing(AdminPricingRequest request);

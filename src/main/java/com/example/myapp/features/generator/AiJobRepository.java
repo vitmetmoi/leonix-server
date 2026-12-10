@@ -33,6 +33,8 @@ public interface AiJobRepository extends JpaRepository<AiJob, Long> {
 
     long countByUserId(Long userId);
 
+    long countByProjectId(Long projectId);
+
     @Query("SELECT COALESCE(SUM(j.costCredits), 0) FROM AiJob j WHERE j.user.id = :userId AND j.status = 'COMPLETED'")
     Long sumCompletedCreditsByUserId(@Param("userId") Long userId);
 

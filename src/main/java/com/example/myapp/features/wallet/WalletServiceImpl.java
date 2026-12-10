@@ -5,17 +5,24 @@ import com.example.myapp.features.auth.User;
 import com.example.myapp.features.wallet.dto.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Random;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
@@ -23,13 +30,29 @@ import java.util.stream.Collectors;
 @Slf4j
 public class WalletServiceImpl implements WalletService {
 
+    private static final String CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private static final Pattern TRANSFER_CODE_PATTERN =
+            Pattern.compile("(?:^|[^A-Z0-9])(LN_?\\d+X_?[A-Z0-9]{4,12})(?:$|[^A-Z0-9])", Pattern.CASE_INSENSITIVE);
+
     private final WalletRepository walletRepository;
     private final PaymentRepository paymentRepository;
     private final WalletTransactionRepository walletTransactionRepository;
 
-    private static final String DEFAULT_BANK_CODE = "TPBank";
-    private static final String DEFAULT_ACCOUNT_NUMBER = "0888899999";
-    private static final String DEFAULT_ACCOUNT_NAME = "LEONIX STUDIO";
+    @Value("${app.payment.bank-code:MBBank}")
+    private String configuredBankCode;
+
+    @Value("${app.payment.account-number:9615129999}")
+    private String configuredAccountNumber;
+
+    @Value("${app.payment.account-name:LEONIX STUDIO}")
+    private String configuredAccountName;
+
+    @Value("${app.payment.sepay-api-key:}")
+    private String configuredSepayApiKey;
+
+    @Value("${app.payment.expire-minutes:30}")
+    private int expireMinutes;
 
     @Override
     @Transactional
@@ -60,81 +83,226 @@ public class WalletServiceImpl implements WalletService {
     }
 
     @Override
+    public PaymentConfigResponse getPaymentConfig() {
+        return PaymentConfigResponse.builder()
+                .bankCode(configuredBankCode)
+                .accountNumber(configuredAccountNumber)
+                .accountName(configuredAccountName)
+                .expireMinutes(Math.max(5, expireMinutes))
+                .sepayWebhookConfigured(StringUtils.hasText(configuredSepayApiKey))
+                .build();
+    }
+
+    @Override
     @Transactional
     public PaymentResponse createDeposit(User user, DepositCreateRequest request) {
         Wallet wallet = getOrCreateWallet(user);
         String paymentId = "pay_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
-        int randomSuffix = 1000 + new Random().nextInt(9000);
-        String transferContent = "LN" + user.getId() + "X" + randomSuffix;
+        String transferContent = generateUniqueTransferCode(user.getId());
 
-        BigDecimal amount = request.getAmountVnd();
+        BigDecimal amount = request.getAmountVnd().setScale(0, RoundingMode.HALF_UP);
         BigDecimal credits = amount; // 1 VND = 1 Credit
 
-        String encodedName = URLEncoder.encode(DEFAULT_ACCOUNT_NAME, StandardCharsets.UTF_8);
-        String encodedContent = URLEncoder.encode(transferContent, StandardCharsets.UTF_8);
-        String qrUrl = String.format("https://img.vietqr.io/image/%s-%s-compact2.png?amount=%s&addInfo=%s&accountName=%s",
-                DEFAULT_BANK_CODE, DEFAULT_ACCOUNT_NUMBER, amount.toBigInteger().toString(), encodedContent, encodedName);
+        String cleanAccount = configuredAccountNumber != null ? configuredAccountNumber.replace(" ", "") : "";
+        String bank = configuredBankCode != null ? configuredBankCode.trim() : "MBBank";
+        String qrUrl = buildSepayQrUrl(bank, cleanAccount, amount, transferContent);
 
+        int safeExpireMins = Math.max(5, expireMinutes);
         Payment payment = Payment.builder()
                 .paymentId(paymentId)
                 .user(user)
                 .wallet(wallet)
                 .amountVnd(amount)
                 .credits(credits)
-                .paymentMethod(request.getPaymentMethod() != null ? request.getPaymentMethod() : "VIETQR")
+                .paymentMethod(request.getPaymentMethod() != null ? request.getPaymentMethod() : "SEPAY_VIETQR")
                 .transferContent(transferContent)
-                .bankCode(DEFAULT_BANK_CODE)
-                .accountNumber(DEFAULT_ACCOUNT_NUMBER)
-                .accountName(DEFAULT_ACCOUNT_NAME)
+                .bankCode(bank)
+                .accountNumber(cleanAccount)
+                .accountName(configuredAccountName)
                 .qrUrl(qrUrl)
                 .status("PENDING")
-                .expiredAt(LocalDateTime.now().plusMinutes(30))
+                .expiredAt(LocalDateTime.now().plusMinutes(safeExpireMins))
                 .build();
 
         Payment saved = paymentRepository.save(payment);
-        log.info("Created deposit order: paymentId={}, amount={}, transferContent={}", paymentId, amount, transferContent);
+        log.info("Created SePay deposit order: paymentId={}, amount={}, transferContent={}",
+                paymentId, amount, transferContent);
 
         return mapToPaymentResponse(saved);
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     public PaymentResponse getPayment(String paymentId) {
         Payment payment = paymentRepository.findByPaymentId(paymentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment", "paymentId", paymentId));
+        expireIfStale(payment);
+        return mapToPaymentResponse(payment);
+    }
+
+    @Override
+    @Transactional
+    public PaymentResponse getPaymentForUser(User user, String paymentId) {
+        Payment payment = paymentRepository.findByPaymentIdAndUserId(paymentId, user.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Payment", "paymentId", paymentId));
+        expireIfStale(payment);
+        return mapToPaymentResponse(payment);
+    }
+
+    @Override
+    @Transactional
+    public List<PaymentResponse> listUserPayments(User user, Pageable pageable) {
+        List<Payment> rows = paymentRepository.findByUserIdOrderByCreatedAtDesc(user.getId(), pageable);
+        rows.forEach(this::expireIfStale);
+        return rows.stream().map(this::mapToPaymentResponse).collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional
+    public PaymentResponse cancelPayment(User user, String paymentId) {
+        Payment payment = paymentRepository.findByPaymentIdAndUserId(paymentId, user.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Payment", "paymentId", paymentId));
+        if ("COMPLETED".equals(payment.getStatus()) || "SUCCESS".equals(payment.getStatus())) {
+            throw new IllegalStateException("Đơn thanh toán đã hoàn tất, không thể hủy.");
+        }
+        if (!"CANCELLED".equals(payment.getStatus())) {
+            payment.setStatus("CANCELLED");
+            payment = paymentRepository.save(payment);
+        }
         return mapToPaymentResponse(payment);
     }
 
     @Override
     @Transactional
     public PaymentResponse processWebhook(WebhookPaymentRequest request) {
-        log.info("Received payment webhook: content={}, amount={}", request.getTransferContent(), request.getAmount());
+        if (request == null) {
+            throw new IllegalArgumentException("Webhook body is empty");
+        }
+        SepayWebhookRequest sepayReq = SepayWebhookRequest.builder()
+                .gateway(request.getBankCode() != null ? request.getBankCode() : configuredBankCode)
+                .content(request.getTransferContent())
+                .code(request.getTransferContent())
+                .transferType("in")
+                .transferAmount(request.getAmount() != null ? request.getAmount().doubleValue() : null)
+                .accountNumber(configuredAccountNumber)
+                .referenceCode(request.getGatewayTransactionId())
+                .description("Manual/legacy webhook")
+                .build();
+        return processSepayWebhook(sepayReq);
+    }
 
-        Payment payment = null;
-        if (request.getTransferContent() != null) {
-            payment = paymentRepository.findByTransferContent(request.getTransferContent()).orElse(null);
+    @Override
+    @Transactional
+    public PaymentResponse processSepayWebhook(SepayWebhookRequest webhookRequest) {
+        if (webhookRequest == null) {
+            throw new IllegalArgumentException("Webhook body is empty");
+        }
+        log.info("Processing SePay webhook: sepayId={}, content={}, amount={}, transferType={}",
+                webhookRequest.getId(), webhookRequest.getContent(),
+                webhookRequest.getTransferAmount(), webhookRequest.getTransferType());
+
+        // 1. Idempotency by SePay transaction ID
+        if (webhookRequest.getId() != null) {
+            Optional<Payment> existingBySepay = paymentRepository.findBySepayId(webhookRequest.getId());
+            if (existingBySepay.isPresent()) {
+                log.info("SePay webhook already processed (idempotent hit): sepayId={}", webhookRequest.getId());
+                return mapToPaymentResponse(existingBySepay.get());
+            }
         }
 
-        if (payment == null) {
-            log.warn("Webhook ignored: no matching payment for content: {}", request.getTransferContent());
-            throw new ResourceNotFoundException("Payment", "transferContent", request.getTransferContent());
+        // 2. Validate transfer type must be incoming ("in")
+        if (!"in".equalsIgnoreCase(webhookRequest.getTransferType())) {
+            log.warn("Rejected SePay webhook: transferType is not 'in', got '{}'", webhookRequest.getTransferType());
+            throw new IllegalArgumentException("Only incoming transfers are accepted");
         }
 
-        if ("COMPLETED".equals(payment.getStatus())) {
-            log.info("Payment {} already completed, skipping.", payment.getPaymentId());
+        // 3. Validate receiving account number matches configured account (when both present)
+        if (StringUtils.hasText(configuredAccountNumber) && StringUtils.hasText(webhookRequest.getAccountNumber())) {
+            String normalizedIncoming = webhookRequest.getAccountNumber().replace(" ", "");
+            String normalizedConfigured = configuredAccountNumber.replace(" ", "");
+            if (!normalizedIncoming.equals(normalizedConfigured)) {
+                log.warn("Rejected SePay webhook: account number '{}' does not match configured '{}'",
+                        webhookRequest.getAccountNumber(), configuredAccountNumber);
+                throw new IllegalArgumentException("Account number mismatch");
+            }
+        }
+
+        // 4. Extract transfer code from content (or code field fallback)
+        String extractedCode = extractTransferCode(webhookRequest.getContent());
+        if (extractedCode == null && StringUtils.hasText(webhookRequest.getCode())) {
+            extractedCode = extractTransferCode(webhookRequest.getCode());
+        }
+        if (extractedCode == null) {
+            log.warn("Rejected SePay webhook: no valid transfer code found in content='{}'", webhookRequest.getContent());
+            throw new IllegalArgumentException("No valid payment transfer code found in content");
+        }
+        final String transferCode = extractedCode;
+
+        Optional<Payment> paymentOpt = paymentRepository.findByTransferContentIgnoreCase(transferCode);
+        if (paymentOpt.isEmpty() && transferCode.contains("_")) {
+            paymentOpt = paymentRepository.findByTransferContentIgnoreCase(transferCode.replace("_", ""));
+        }
+        Payment payment = paymentOpt.orElseThrow(() ->
+                new IllegalArgumentException("Payment not found for transfer code: " + transferCode));
+
+        // 5. Idempotency by payment status / status guards
+        if ("COMPLETED".equals(payment.getStatus()) || "SUCCESS".equals(payment.getStatus())) {
+            log.info("Payment {} already completed, skipping duplicate webhook.", payment.getPaymentId());
             return mapToPaymentResponse(payment);
+        }
+        expireIfStale(payment);
+        if (!"PENDING".equals(payment.getStatus())) {
+            log.warn("Rejected SePay webhook: payment {} status is {} (not PENDING)",
+                    payment.getPaymentId(), payment.getStatus());
+            throw new IllegalArgumentException("Payment is not in PENDING status: " + payment.getStatus());
+        }
+
+        // 6. Validate amount >= expected amount (integer VND rounding)
+        if (webhookRequest.getTransferAmount() == null) {
+            throw new IllegalArgumentException("Transfer amount is required");
+        }
+        BigDecimal incomingAmount = BigDecimal.valueOf(webhookRequest.getTransferAmount())
+                .setScale(0, RoundingMode.HALF_UP);
+        BigDecimal expectedAmount = payment.getAmountVnd().setScale(0, RoundingMode.HALF_UP);
+        if (incomingAmount.compareTo(expectedAmount) < 0) {
+            log.warn("Rejected SePay webhook: incoming amount {} < expected {} for payment {}",
+                    incomingAmount, expectedAmount, payment.getPaymentId());
+            throw new IllegalArgumentException("Transfer amount is less than payment amount");
+        }
+
+        // 7. Atomically transition PENDING -> COMPLETED to prevent concurrent double credit
+        int transitioned = paymentRepository.markCompletedIfPending(payment.getId());
+        if (transitioned == 0) {
+            Payment refreshed = paymentRepository.findByPaymentId(payment.getPaymentId()).orElse(payment);
+            log.info("Concurrent webhook already transitioned payment {}", payment.getPaymentId());
+            return mapToPaymentResponse(refreshed);
         }
 
         payment.setStatus("COMPLETED");
-        payment.setGatewayTransactionId(request.getGatewayTransactionId());
+        payment.setSepayId(webhookRequest.getId());
+        payment.setGateway(webhookRequest.getGateway());
+        payment.setCode(webhookRequest.getCode());
+        payment.setReferenceCode(webhookRequest.getReferenceCode());
+        payment.setTransferType(webhookRequest.getTransferType());
+        payment.setAccumulated(webhookRequest.getAccumulated() != null
+                ? BigDecimal.valueOf(webhookRequest.getAccumulated()).setScale(2, RoundingMode.HALF_UP) : null);
+        payment.setSubAccount(webhookRequest.getSubAccount());
+        payment.setTransactionDate(webhookRequest.getTransactionDate());
+        payment.setRawContent(webhookRequest.getContent());
+        payment.setDescription(webhookRequest.getDescription());
+        payment.setGatewayTransactionId(webhookRequest.getReferenceCode() != null
+                ? webhookRequest.getReferenceCode()
+                : (webhookRequest.getId() != null ? "SEPAY_" + webhookRequest.getId() : null));
         payment.setPaidAt(LocalDateTime.now());
-        paymentRepository.save(payment);
+        payment = paymentRepository.saveAndFlush(payment);
 
         Long walletId = payment.getWallet() != null ? payment.getWallet().getId() : ensureWalletId(payment.getUser());
         LocalDateTime now = LocalDateTime.now();
         walletRepository.atomicCreditBalance(walletId, payment.getCredits(), now);
         BigDecimal newBalance = walletRepository.findBalanceById(walletId).orElse(BigDecimal.ZERO);
 
+        String gatewayLabel = StringUtils.hasText(webhookRequest.getGateway())
+                ? webhookRequest.getGateway() : "SePay VietQR";
         WalletTransaction tx = WalletTransaction.builder()
                 .wallet(walletRepository.getReferenceById(walletId))
                 .transactionType("DEPOSIT")
@@ -142,14 +310,66 @@ public class WalletServiceImpl implements WalletService {
                 .balanceAfter(newBalance)
                 .referenceType("PAYMENT")
                 .referenceId(payment.getPaymentId())
-                .description("Nạp tiền tự động qua VietQR: " + payment.getTransferContent())
+                .description("Nạp tiền tự động qua SePay (" + gatewayLabel + "): " + payment.getTransferContent())
                 .build();
         walletTransactionRepository.save(tx);
 
-        log.info("Payment {} successfully credited. User ID={}, new balance={}",
-                payment.getPaymentId(), payment.getUser().getId(), newBalance);
+        log.info("SePay payment {} credited successfully: userId={}, credits={}, newBalance={}, sepayId={}",
+                payment.getPaymentId(), payment.getUser().getId(), payment.getCredits(), newBalance, webhookRequest.getId());
 
         return mapToPaymentResponse(payment);
+    }
+
+    public static String buildSepayQrUrl(String bankCode, String accountNumber, BigDecimal amountVnd, String transferContent) {
+        String cleanAcc = accountNumber != null ? accountNumber.replace(" ", "") : "";
+        String bank = bankCode != null ? bankCode.trim() : "MBBank";
+        String amt = amountVnd != null ? amountVnd.setScale(0, RoundingMode.HALF_UP).toBigInteger().toString() : "0";
+        String des = transferContent != null ? transferContent : "";
+        return String.format(
+                "https://qr.sepay.vn/img?acc=%s&bank=%s&amount=%s&des=%s&template=compact",
+                URLEncoder.encode(cleanAcc, StandardCharsets.UTF_8),
+                URLEncoder.encode(bank, StandardCharsets.UTF_8),
+                amt,
+                URLEncoder.encode(des, StandardCharsets.UTF_8)
+        );
+    }
+
+    /**
+     * Extract LeoNix transfer code (e.g., LN12X7K9A2B or legacy LN12X1234) even when wrapped
+     * inside noisy Vietnamese bank / MoMo transfer memos.
+     */
+    public String extractTransferCode(String content) {
+        if (!StringUtils.hasText(content)) {
+            return null;
+        }
+        Matcher m = TRANSFER_CODE_PATTERN.matcher(content.trim());
+        if (m.find()) {
+            return m.group(1).toUpperCase(Locale.ROOT).replace("_", "");
+        }
+        return null;
+    }
+
+    private String generateUniqueTransferCode(Long userId) {
+        for (int attempt = 0; attempt < 8; attempt++) {
+            StringBuilder suffix = new StringBuilder(6);
+            for (int i = 0; i < 6; i++) {
+                suffix.append(CODE_CHARS.charAt(SECURE_RANDOM.nextInt(CODE_CHARS.length())));
+            }
+            String candidate = "LN" + userId + "X" + suffix;
+            if (paymentRepository.findByTransferContentIgnoreCase(candidate).isEmpty()) {
+                return candidate;
+            }
+        }
+        return "LN" + userId + "X" + UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase(Locale.ROOT);
+    }
+
+    private void expireIfStale(Payment payment) {
+        if ("PENDING".equals(payment.getStatus())
+                && payment.getExpiredAt() != null
+                && LocalDateTime.now().isAfter(payment.getExpiredAt())) {
+            payment.setStatus("EXPIRED");
+            paymentRepository.save(payment);
+        }
     }
 
     private Long ensureWalletId(User user) {
@@ -256,9 +476,16 @@ public class WalletServiceImpl implements WalletService {
                 .accountName(payment.getAccountName())
                 .qrUrl(payment.getQrUrl())
                 .status(payment.getStatus())
+                .sepayId(payment.getSepayId())
+                .gateway(payment.getGateway())
+                .referenceCode(payment.getReferenceCode())
+                .transactionDate(payment.getTransactionDate())
+                .gatewayTransactionId(payment.getGatewayTransactionId())
+                .description(payment.getDescription())
                 .paidAt(payment.getPaidAt())
                 .expiredAt(payment.getExpiredAt())
                 .createdAt(payment.getCreatedAt())
+                .serverTime(LocalDateTime.now())
                 .build();
     }
 }

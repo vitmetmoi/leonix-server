@@ -61,10 +61,40 @@ public class Payment {
 
     @Builder.Default
     @Column(nullable = false, length = 20)
-    private String status = "PENDING"; // PENDING, COMPLETED, EXPIRED, CANCELLED
+    private String status = "PENDING"; // PENDING, COMPLETED, SUCCESS, EXPIRED, CANCELLED
 
     @Column(name = "gateway_transaction_id", length = 100)
     private String gatewayTransactionId;
+
+    @Column(name = "sepay_id", unique = true)
+    private Long sepayId;
+
+    @Column(length = 60)
+    private String gateway;
+
+    @Column(length = 100)
+    private String code;
+
+    @Column(name = "reference_code", length = 120)
+    private String referenceCode;
+
+    @Column(name = "transfer_type", length = 20)
+    private String transferType;
+
+    @Column(precision = 15, scale = 2)
+    private BigDecimal accumulated;
+
+    @Column(name = "sub_account", length = 50)
+    private String subAccount;
+
+    @Column(name = "transaction_date", length = 60)
+    private String transactionDate;
+
+    @Column(name = "raw_content", columnDefinition = "TEXT")
+    private String rawContent;
+
+    @Column(columnDefinition = "TEXT")
+    private String description;
 
     @Column(name = "paid_at")
     private LocalDateTime paidAt;

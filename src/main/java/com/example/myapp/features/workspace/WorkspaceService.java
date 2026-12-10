@@ -8,6 +8,7 @@ import java.util.List;
 public interface WorkspaceService {
     List<ProjectResponse> listProjects(User user);
     ProjectResponse createProject(User user, ProjectCreateRequest request);
+    ProjectResponse updateProject(User user, Long projectId, ProjectUpdateRequest request);
     void deleteProject(User user, Long projectId);
     Project getProjectById(Long projectId, User user);
 

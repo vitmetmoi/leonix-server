@@ -10,8 +10,8 @@ spring:
     active: dev
   servlet:
     multipart:
-      max-file-size: 110MB
-      max-request-size: 110MB
+      max-file-size: 550MB
+      max-request-size: 550MB
   mail:
     host: ${MAIL_HOST:smtp.gmail.com}
     port: ${MAIL_PORT:587}
@@ -42,6 +42,14 @@ app:
     timeout-seconds: ${FFMPEG_TIMEOUT_SECONDS:120}
   marketing:
     pexels-api-key: ${PEXELS_API_KEY:}
+  social:
+    yt-dlp-path: ${YT_DLP_PATH:}
+  payment:
+    bank-code: ${PAYMENT_BANK_CODE:MBBank}
+    account-number: ${PAYMENT_ACCOUNT_NUMBER:9615129999}
+    account-name: ${PAYMENT_ACCOUNT_NAME:LEONIX STUDIO}
+    sepay-api-key: ${SEPAY_API_KEY:}
+    expire-minutes: ${PAYMENT_EXPIRE_MINUTES:30}
 
 cloudflare:
   turnstile:

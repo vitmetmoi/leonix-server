@@ -969,7 +969,7 @@ public class FfmpegMediaService {
             StringBuilder fc = new StringBuilder();
             if (needsVideoReencode) {
                 fc.append(String.format(Locale.US,
-                        "[0:v]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,setsar=1,format=yuv420p",
+                        "[0:v:0]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,setsar=1,format=yuv420p",
                         targetW, targetH, targetW, targetH));
                 if (spec.burnSubtitles() && !segments.isEmpty()) {
                     tmpAss = mediaDir.resolve(".tmp_sub_" + suffix + ".ass");
@@ -1047,7 +1047,7 @@ public class FfmpegMediaService {
             }
 
             cmd.add("-map");
-            cmd.add(needsVideoReencode ? "[vout]" : "0:v");
+            cmd.add(needsVideoReencode ? "[vout]" : "0:v:0");
 
             if (audioMap != null) {
                 cmd.add("-map");
@@ -1331,7 +1331,7 @@ public class FfmpegMediaService {
                 musicInputIdx = nextIdx++;
             }
 
-            StringBuilder vFilter = new StringBuilder("[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,format=yuv420p");
+            StringBuilder vFilter = new StringBuilder("[0:v:0]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,format=yuv420p");
             if (srtContent != null && !srtContent.isBlank()) {
                 tmpSrt = mediaDir.resolve(".tmp_sub_" + suffix + ".srt");
                 Files.writeString(tmpSrt, srtContent, StandardCharsets.UTF_8);
@@ -1690,6 +1690,13 @@ public class FfmpegMediaService {
         return trimmed.length() <= max ? trimmed : trimmed.substring(0, max - 3) + "...";
     }
 
+    private static String truncateTail(String val, int max) {
+        if (val == null) return "";
+        String trimmed = val.trim();
+        if (trimmed.length() <= max) return trimmed;
+        return "..." + trimmed.substring(trimmed.length() - Math.max(1, max - 3));
+    }
+
     /**
      * Trims and normalizes mixed image/video clips into target framing, concatenates seamlessly,
      * and applies optional voiceover segments, subtitles, and continuous background music.
@@ -1778,7 +1785,7 @@ public class FfmpegMediaService {
                     cmd.add("-vf");
                     cmd.add(vf);
                     cmd.add("-map");
-                    cmd.add("0:v");
+                    cmd.add("0:v:0");
                     cmd.add("-map");
                     cmd.add("1:a");
                 } else {
@@ -1804,9 +1811,9 @@ public class FfmpegMediaService {
                     cmd.add("-vf");
                     cmd.add(vf);
                     cmd.add("-map");
-                    cmd.add("0:v");
+                    cmd.add("0:v:0");
                     cmd.add("-map");
-                    cmd.add(hasSrcAudio && spec.keepOriginalAudio() ? "0:a" : "1:a");
+                    cmd.add(hasSrcAudio && spec.keepOriginalAudio() ? "0:a:0" : "1:a");
                 }
 
                 cmd.add("-c:v");
@@ -1824,7 +1831,7 @@ public class FfmpegMediaService {
 
                 CommandResult segRes = commandRunner.run(cmd, Math.max(45L, timeoutSeconds));
                 if (segRes.exitCode() != 0 || !Files.isRegularFile(segPath)) {
-                    return MixOutcome.fail("Chuẩn hóa cảnh #" + (i + 1) + " thất bại: " + truncate(segRes.output(), 240));
+                    return MixOutcome.fail("Chuẩn hóa cảnh #" + (i + 1) + " thất bại: " + truncateTail(segRes.output(), 320));
                 }
 
                 String subText = clip.overlayText() != null ? clip.overlayText().trim() : "";
@@ -1863,7 +1870,7 @@ public class FfmpegMediaService {
             );
             CommandResult concatRes = commandRunner.run(concatCmd, Math.max(60L, timeoutSeconds));
             if (concatRes.exitCode() != 0 || !Files.isRegularFile(assembledBaseTmp)) {
-                return MixOutcome.fail("Ghép nối timeline thất bại: " + truncate(concatRes.output(), 240));
+                return MixOutcome.fail("Ghép nối timeline thất bại: " + truncateTail(concatRes.output(), 320));
             }
 
             boolean hasVoice = dubAudioSegments.stream().anyMatch(s -> s.audioUrl() != null && !s.audioUrl().isBlank());
@@ -1915,6 +1922,280 @@ public class FfmpegMediaService {
             for (Path p : tempSegments) deleteQuietly(p);
             deleteQuietly(concatListTmp);
             deleteQuietly(assembledBaseTmp);
+        }
+    }
+
+    /**
+     * Strips existing container metadata from a video file, optionally removes H.264 unregistered user data SEI,
+     * and applies optional user-supplied metadata tags cleanly without re-encoding video frames.
+     */
+    public MixOutcome cleanAndRewriteVideoMetadata(
+            Path srcPath,
+            Path dstPath,
+            Map<String, String> metadataFields,
+            boolean stripH264Sei
+    ) {
+        if (!ffmpegEnabled || !isAvailable()) {
+            return MixOutcome.fail("FFmpeg / FFprobe binary chưa sẵn sàng trên máy chủ");
+        }
+        String ffmpegBin = resolveFfmpegBinary();
+        List<String> baseCmd = new ArrayList<>();
+        baseCmd.add(ffmpegBin);
+        baseCmd.add("-y");
+        baseCmd.add("-hide_banner");
+        baseCmd.add("-i");
+        baseCmd.add(srcPath.toAbsolutePath().toString());
+        baseCmd.add("-map");
+        baseCmd.add("0:v:0");
+        baseCmd.add("-map");
+        baseCmd.add("0:a?");
+        baseCmd.add("-map_metadata");
+        baseCmd.add("-1");
+        baseCmd.add("-map_chapters");
+        baseCmd.add("-1");
+        if (metadataFields != null) {
+            metadataFields.forEach((k, v) -> {
+                if (k != null && !k.isBlank() && v != null && !v.isBlank()) {
+                    baseCmd.add("-metadata");
+                    baseCmd.add(k.trim() + "=" + v.trim());
+                }
+            });
+        }
+        baseCmd.add("-c");
+        baseCmd.add("copy");
+        baseCmd.add("-movflags");
+        baseCmd.add("+faststart");
+
+        try {
+            if (stripH264Sei) {
+                List<String> seiCmd = new ArrayList<>(baseCmd);
+                seiCmd.add("-bsf:v");
+                seiCmd.add("filter_units=remove_types=6");
+                seiCmd.add(dstPath.toAbsolutePath().toString());
+                CommandResult res = commandRunner.run(seiCmd, Math.max(90L, timeoutSeconds));
+                if (res.exitCode() == 0 && Files.isRegularFile(dstPath)) {
+                    return MixOutcome.ok(dstPath.toAbsolutePath().toString());
+                }
+                deleteQuietly(dstPath);
+            }
+
+            List<String> plainCmd = new ArrayList<>(baseCmd);
+            plainCmd.add(dstPath.toAbsolutePath().toString());
+            CommandResult res = commandRunner.run(plainCmd, Math.max(90L, timeoutSeconds));
+            if (res.exitCode() != 0 || !Files.isRegularFile(dstPath)) {
+                return MixOutcome.fail("Xoá metadata video thất bại: " + truncateTail(res.output(), 320));
+            }
+            return MixOutcome.ok(dstPath.toAbsolutePath().toString());
+        } catch (IOException ex) {
+            return MixOutcome.fail("Lỗi I/O xử lý metadata video: " + ex.getMessage());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return MixOutcome.fail("Xử lý metadata video bị gián đoạn");
+        }
+    }
+
+    /**
+     * Upscales video via Lanczos resampling (up to 4K 3840x2160) and applies edge sharpening.
+     */
+    public MixOutcome enhanceVideoFile(Path srcPath, Path dstPath, int scaleFactor, String sharpness) {
+        if (!ffmpegEnabled || !isAvailable()) {
+            return MixOutcome.fail("FFmpeg / FFprobe binary chưa sẵn sàng trên máy chủ");
+        }
+        VideoStreamInfo info = inspectVideo(srcPath);
+        if (info.durationSeconds() > 605.0) {
+            return MixOutcome.fail("Video vượt quá thời lượng tối đa 10 phút (" + (int) info.durationSeconds() + "s).");
+        }
+        int factor = scaleFactor == 4 ? 4 : 2;
+        int srcW = info.width() > 0 ? info.width() : 1280;
+        int srcH = info.height() > 0 ? info.height() : 720;
+        long rawW = (long) srcW * factor;
+        long rawH = (long) srcH * factor;
+        double capRatio = Math.min(1.0, Math.min(3840.0 / Math.max(1, rawW), 2160.0 / Math.max(1, rawH)));
+        if (rawW < rawH) {
+            capRatio = Math.min(1.0, Math.min(2160.0 / Math.max(1, rawW), 3840.0 / Math.max(1, rawH)));
+        }
+        int targetW = Math.max(2, ((int) Math.round(rawW * capRatio) / 2) * 2);
+        int targetH = Math.max(2, ((int) Math.round(rawH * capRatio) / 2) * 2);
+
+        double unsharpAmount = switch (sharpness != null ? sharpness.trim().toLowerCase(Locale.ROOT) : "medium") {
+            case "light", "nhe" -> 0.45;
+            case "strong", "dam" -> 1.30;
+            default -> 0.85;
+        };
+
+        String vf = String.format(
+                Locale.US,
+                "scale=%d:%d:flags=lanczos,unsharp=5:5:%.2f:5:5:0.0,format=yuv420p",
+                targetW, targetH, unsharpAmount
+        );
+        List<String> cmd = new ArrayList<>();
+        cmd.add(resolveFfmpegBinary());
+        cmd.add("-y");
+        cmd.add("-hide_banner");
+        cmd.add("-i");
+        cmd.add(srcPath.toAbsolutePath().toString());
+        cmd.add("-vf");
+        cmd.add(vf);
+        cmd.add("-map");
+        cmd.add("0:v:0");
+        cmd.add("-c:v");
+        cmd.add("libx264");
+        cmd.add("-preset");
+        cmd.add("fast");
+        cmd.add("-crf");
+        cmd.add("18");
+        if (info.hasAudio()) {
+            cmd.add("-map");
+            cmd.add("0:a:0");
+            cmd.add("-c:a");
+            cmd.add("copy");
+        } else {
+            cmd.add("-an");
+        }
+        cmd.add("-movflags");
+        cmd.add("+faststart");
+        cmd.add(dstPath.toAbsolutePath().toString());
+
+        try {
+            CommandResult res = commandRunner.run(cmd, Math.max(240L, timeoutSeconds));
+            if (res.exitCode() != 0 || !Files.isRegularFile(dstPath)) {
+                return MixOutcome.fail("Nâng chất lượng video thất bại: " + truncateTail(res.output(), 320));
+            }
+            return MixOutcome.ok(dstPath.toAbsolutePath().toString());
+        } catch (IOException ex) {
+            return MixOutcome.fail("Lỗi I/O nâng chất lượng video: " + ex.getMessage());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return MixOutcome.fail("Tiến trình nâng chất lượng bị gián đoạn");
+        }
+    }
+
+    /**
+     * Stitches multiple clips into a uniform MP4 matching aspect ratio with optional mute.
+     */
+    public MixOutcome stitchClipsToFile(
+            List<String> clipUrls,
+            String aspectRatio,
+            boolean muteOriginal,
+            String outputStem
+    ) {
+        if (!ffmpegEnabled || !isAvailable()) {
+            return MixOutcome.fail("FFmpeg / FFprobe binary chưa sẵn sàng trên máy chủ");
+        }
+        if (clipUrls == null || clipUrls.size() < 2) {
+            return MixOutcome.fail("Cần ít nhất 2 clip để ghép video.");
+        }
+
+        int outW = 1280;
+        int outH = 720;
+        String ar = aspectRatio != null ? aspectRatio.trim() : "9:16";
+        switch (ar) {
+            case "9:16" -> { outW = 720; outH = 1280; }
+            case "1:1" -> { outW = 720; outH = 720; }
+            default -> { outW = 1280; outH = 720; }
+        }
+
+        Path mediaDir = getUploadRoot().resolve("media").normalize();
+        try {
+            Files.createDirectories(mediaDir);
+        } catch (IOException ex) {
+            return MixOutcome.fail("Cannot create media directory: " + ex.getMessage());
+        }
+
+        String rand = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String safeStem = sanitizeStem(outputStem, "stitch");
+        List<Path> tempSegments = new ArrayList<>();
+        Path concatListTmp = mediaDir.resolve(".tmp_stitch_list_" + rand + ".txt");
+        Path finalOut = mediaDir.resolve("stitch_" + safeStem + "_" + rand + ".mp4");
+        String ffmpegBin = resolveFfmpegBinary();
+
+        try {
+            for (int i = 0; i < clipUrls.size(); i++) {
+                Path srcPath = resolveOrCacheInputMedia(clipUrls.get(i));
+                if (srcPath == null || !Files.isRegularFile(srcPath)) {
+                    return MixOutcome.fail("Không tìm thấy video cho clip #" + (i + 1));
+                }
+                VideoStreamInfo info = inspectVideo(srcPath);
+                double clipDur = info.durationSeconds() > 0 ? info.durationSeconds() : DEFAULT_DURATION_SECONDS;
+                boolean keepAudio = !muteOriginal && info.hasAudio();
+
+                Path segPath = mediaDir.resolve(".tmp_stitch_seg_" + rand + "_" + i + ".mp4");
+                tempSegments.add(segPath);
+
+                List<String> cmd = new ArrayList<>();
+                cmd.add(ffmpegBin);
+                cmd.add("-y");
+                cmd.add("-hide_banner");
+                cmd.add("-i");
+                cmd.add(srcPath.toAbsolutePath().toString());
+                if (!keepAudio) {
+                    cmd.add("-f");
+                    cmd.add("lavfi");
+                    cmd.add("-t");
+                    cmd.add(String.format(Locale.US, "%.3f", clipDur));
+                    cmd.add("-i");
+                    cmd.add("anullsrc=channel_layout=stereo:sample_rate=48000");
+                }
+                String vf = String.format(
+                        Locale.US,
+                        "scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,setsar=1,fps=30,format=yuv420p",
+                        outW, outH, outW, outH
+                );
+                cmd.add("-vf");
+                cmd.add(vf);
+                cmd.add("-map");
+                cmd.add("0:v:0");
+                cmd.add("-map");
+                cmd.add(keepAudio ? "0:a:0" : "1:a");
+                cmd.add("-c:v");
+                cmd.add("libx264");
+                cmd.add("-preset");
+                cmd.add("veryfast");
+                cmd.add("-video_track_timescale");
+                cmd.add("90000");
+                cmd.add("-c:a");
+                cmd.add("aac");
+                cmd.add("-ar");
+                cmd.add("48000");
+                cmd.add("-ac");
+                cmd.add("2");
+                cmd.add("-shortest");
+                cmd.add(segPath.toAbsolutePath().toString());
+
+                CommandResult res = commandRunner.run(cmd, Math.max(60L, timeoutSeconds));
+                if (res.exitCode() != 0 || !Files.isRegularFile(segPath)) {
+                    return MixOutcome.fail("Chuẩn hóa clip #" + (i + 1) + " thất bại: " + truncateTail(res.output(), 320));
+                }
+            }
+
+            StringBuilder sb = new StringBuilder();
+            for (Path p : tempSegments) {
+                String esc = p.toAbsolutePath().normalize().toString().replace("\\", "/").replace("'", "'\\''");
+                sb.append("file '").append(esc).append("'\n");
+            }
+            Files.writeString(concatListTmp, sb.toString(), StandardCharsets.UTF_8);
+
+            List<String> concatCmd = List.of(
+                    ffmpegBin, "-y", "-hide_banner",
+                    "-f", "concat", "-safe", "0",
+                    "-i", concatListTmp.toAbsolutePath().toString(),
+                    "-c", "copy",
+                    "-movflags", "+faststart",
+                    finalOut.toAbsolutePath().toString()
+            );
+            CommandResult concatRes = commandRunner.run(concatCmd, Math.max(90L, timeoutSeconds));
+            if (concatRes.exitCode() != 0 || !Files.isRegularFile(finalOut)) {
+                return MixOutcome.fail("Ghép video thất bại: " + truncateTail(concatRes.output(), 320));
+            }
+            return MixOutcome.ok(toPublicUploadUrl(finalOut));
+        } catch (IOException ex) {
+            return MixOutcome.fail("Lỗi I/O ghép video: " + ex.getMessage());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return MixOutcome.fail("Tiến trình ghép video bị gián đoạn");
+        } finally {
+            for (Path p : tempSegments) deleteQuietly(p);
+            deleteQuietly(concatListTmp);
         }
     }
 }

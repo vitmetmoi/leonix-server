@@ -3,14 +3,18 @@ package com.example.myapp.features.library;
 import com.example.myapp.features.auth.AuthService;
 import com.example.myapp.features.auth.User;
 import com.example.myapp.features.library.dto.BatchDeleteAssetsRequest;
+import com.example.myapp.features.library.dto.BatchProjectAssignRequest;
 import com.example.myapp.features.library.dto.MediaAssetResponse;
 import com.example.myapp.shared.dto.ApiResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
@@ -29,11 +33,22 @@ public class MediaAssetController {
             @RequestParam(required = false) Long projectId,
             @RequestParam(required = false) Boolean favorite,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "30") int size
+            @RequestParam(defaultValue = "60") int size
     ) {
         User user = authService.getCurrentUser();
         List<MediaAssetResponse> assets = mediaAssetService.listAssets(user, type, projectId, favorite, PageRequest.of(page, size));
         return ResponseEntity.ok(ApiResponse.success(assets));
+    }
+
+    @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ApiResponse<MediaAssetResponse>> uploadAsset(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(required = false) Long projectId
+    ) {
+        User user = authService.getCurrentUser();
+        MediaAssetResponse created = mediaAssetService.uploadAsset(user, file, projectId);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("Tải tệp vào thư viện thành công", created));
     }
 
     @PostMapping("/{id}/favorite")
@@ -55,5 +70,12 @@ public class MediaAssetController {
         User user = authService.getCurrentUser();
         mediaAssetService.batchDeleteAssets(user, request.getAssetIds());
         return ResponseEntity.ok(ApiResponse.success("Xóa hàng loạt tài sản thành công", null));
+    }
+
+    @PostMapping("/batch-project")
+    public ResponseEntity<ApiResponse<Void>> batchAssignProject(@Valid @RequestBody BatchProjectAssignRequest request) {
+        User user = authService.getCurrentUser();
+        mediaAssetService.batchAssignProject(user, request.getAssetIds(), request.getProjectId());
+        return ResponseEntity.ok(ApiResponse.success("Đã cập nhật dự án cho các tệp đã chọn", null));
     }
 }

@@ -440,8 +440,250 @@ public class AdminServiceImpl implements AdminService {
     @Override
     @Transactional(readOnly = true)
     public List<AdminPaymentResponse> listPayments(int page, int size) {
-        return paymentRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(page, size))
-                .stream().map(this::mapToAdminPayment).collect(Collectors.toList());
+        return listPayments(null, null, page, size);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AdminPaymentResponse> listPayments(String query, String status, int page, int size) {
+        String cleanStatus = (status != null && !status.isBlank() && !"ALL".equalsIgnoreCase(status.trim()))
+                ? status.trim().toUpperCase(Locale.ROOT)
+                : null;
+        int safeSize = Math.max(1, Math.min(200, size));
+        List<Payment> rows = paymentRepository.findAdminPaymentsByStatus(cleanStatus, PageRequest.of(Math.max(0, page), safeSize));
+        String q = (query != null && !query.isBlank()) ? query.trim().toLowerCase(Locale.ROOT) : null;
+        return rows.stream()
+                .map(this::mapToAdminPayment)
+                .filter(item -> {
+                    if (q == null) return true;
+                    String hay = (safeStr(item.getPaymentId()) + " "
+                            + safeStr(item.getUserEmail()) + " "
+                            + safeStr(item.getTransferContent()) + " "
+                            + safeStr(item.getGateway()) + " "
+                            + safeStr(item.getReferenceCode()) + " "
+                            + (item.getSepayId() != null ? item.getSepayId() : "")).toLowerCase(Locale.ROOT);
+                    return hay.contains(q);
+                })
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AdminPaymentResponse getPayment(String paymentId) {
+        Payment payment = paymentRepository.findByPaymentId(paymentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment", "paymentId", paymentId));
+        return mapToAdminPayment(payment);
+    }
+
+    @Override
+    @Transactional
+    public AdminPaymentResponse createPayment(AdminCreatePaymentRequest request) {
+        User user;
+        if (request.getUserId() != null) {
+            user = userRepository.findById(request.getUserId())
+                    .orElseThrow(() -> new ResourceNotFoundException("User", "id", request.getUserId()));
+        } else if (request.getUserEmail() != null && !request.getUserEmail().isBlank()) {
+            user = userRepository.findByEmail(request.getUserEmail().trim())
+                    .orElseThrow(() -> new ResourceNotFoundException("User", "email", request.getUserEmail()));
+        } else {
+            throw new IllegalArgumentException("Vui lòng chọn người dùng hoặc nhập email tài khoản.");
+        }
+
+        if (request.getSepayId() != null && paymentRepository.findBySepayId(request.getSepayId()).isPresent()) {
+            throw new IllegalArgumentException("SePay ID #" + request.getSepayId() + " đã tồn tại trong hệ thống.");
+        }
+
+        Wallet wallet = walletService.getOrCreateWallet(user);
+        var cfg = walletService.getPaymentConfig();
+        String bankCode = (request.getBankCode() != null && !request.getBankCode().isBlank())
+                ? request.getBankCode().trim() : cfg.getBankCode();
+        String accNum = (request.getAccountNumber() != null && !request.getAccountNumber().isBlank())
+                ? request.getAccountNumber().trim().replace(" ", "") : cfg.getAccountNumber();
+        String accName = (request.getAccountName() != null && !request.getAccountName().isBlank())
+                ? request.getAccountName().trim() : cfg.getAccountName();
+
+        String transferContent;
+        if (request.getTransferContent() != null && !request.getTransferContent().isBlank()) {
+            transferContent = request.getTransferContent().trim().toUpperCase(Locale.ROOT);
+            if (paymentRepository.findByTransferContentIgnoreCase(transferContent).isPresent()) {
+                throw new IllegalArgumentException("Nội dung chuyển khoản '" + transferContent + "' đã được sử dụng.");
+            }
+        } else {
+            transferContent = "LN" + user.getId() + "X"
+                    + UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase(Locale.ROOT);
+        }
+
+        BigDecimal amount = request.getAmountVnd().setScale(0, RoundingMode.HALF_UP);
+        BigDecimal credits = request.getCredits() != null && request.getCredits().signum() > 0
+                ? request.getCredits().setScale(0, RoundingMode.HALF_UP)
+                : amount;
+        String method = (request.getPaymentMethod() != null && !request.getPaymentMethod().isBlank())
+                ? request.getPaymentMethod().trim() : "SEPAY_VIETQR";
+        String requestedStatus = (request.getStatus() != null && !request.getStatus().isBlank())
+                ? request.getStatus().trim().toUpperCase(Locale.ROOT) : "PENDING";
+        boolean markPaidNow = "COMPLETED".equals(requestedStatus) || "SUCCESS".equals(requestedStatus);
+        String finalStatus = markPaidNow ? "COMPLETED" : requestedStatus;
+
+        String paymentId = "pay_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        String qrUrl = WalletServiceImpl.buildSepayQrUrl(bankCode, accNum, amount, transferContent);
+
+        LocalDateTime now = LocalDateTime.now();
+        Payment payment = Payment.builder()
+                .paymentId(paymentId)
+                .user(user)
+                .wallet(wallet)
+                .amountVnd(amount)
+                .credits(credits)
+                .paymentMethod(method)
+                .transferContent(transferContent)
+                .bankCode(bankCode)
+                .accountNumber(accNum)
+                .accountName(accName)
+                .qrUrl(qrUrl)
+                .status(finalStatus)
+                .sepayId(request.getSepayId())
+                .gateway(request.getGateway())
+                .referenceCode(request.getReferenceCode())
+                .gatewayTransactionId(request.getReferenceCode())
+                .description(request.getDescription())
+                .paidAt(markPaidNow ? now : null)
+                .expiredAt(markPaidNow ? null : now.plusMinutes(Math.max(5, cfg.getExpireMinutes())))
+                .build();
+
+        Payment saved = paymentRepository.saveAndFlush(payment);
+        if (markPaidNow) {
+            creditWalletForAdminPayment(saved, "Admin tạo và ghi có đơn nạp tiền " + saved.getTransferContent());
+        }
+        log.info("Admin created payment {} for user {} (status={}, amount={})",
+                saved.getPaymentId(), user.getEmail(), saved.getStatus(), amount);
+        return mapToAdminPayment(saved);
+    }
+
+    @Override
+    @Transactional
+    public AdminPaymentResponse updatePayment(String paymentId, AdminUpdatePaymentRequest request) {
+        Payment payment = paymentRepository.findByPaymentId(paymentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment", "paymentId", paymentId));
+
+        String oldStatus = payment.getStatus() != null ? payment.getStatus().toUpperCase(Locale.ROOT) : "PENDING";
+        boolean wasPaid = "COMPLETED".equals(oldStatus) || "SUCCESS".equals(oldStatus);
+
+        if (request.getSepayId() != null && !request.getSepayId().equals(payment.getSepayId())) {
+            if (paymentRepository.findBySepayId(request.getSepayId()).isPresent()) {
+                throw new IllegalArgumentException("SePay ID #" + request.getSepayId() + " đã thuộc giao dịch khác.");
+            }
+            payment.setSepayId(request.getSepayId());
+        }
+        if (request.getTransferContent() != null && !request.getTransferContent().isBlank()) {
+            String nextMemo = request.getTransferContent().trim().toUpperCase(Locale.ROOT);
+            if (!nextMemo.equalsIgnoreCase(payment.getTransferContent())) {
+                if (paymentRepository.findByTransferContentIgnoreCase(nextMemo).isPresent()) {
+                    throw new IllegalArgumentException("Nội dung chuyển khoản '" + nextMemo + "' đã tồn tại.");
+                }
+                payment.setTransferContent(nextMemo);
+            }
+        }
+        if (request.getGateway() != null) payment.setGateway(request.getGateway().trim());
+        if (request.getReferenceCode() != null) {
+            payment.setReferenceCode(request.getReferenceCode().trim());
+            payment.setGatewayTransactionId(request.getReferenceCode().trim());
+        }
+        if (request.getDescription() != null) payment.setDescription(request.getDescription().trim());
+        if (request.getBankCode() != null && !request.getBankCode().isBlank()) {
+            payment.setBankCode(request.getBankCode().trim());
+        }
+        if (request.getAccountNumber() != null && !request.getAccountNumber().isBlank()) {
+            payment.setAccountNumber(request.getAccountNumber().trim().replace(" ", ""));
+        }
+        if (request.getAccountName() != null && !request.getAccountName().isBlank()) {
+            payment.setAccountName(request.getAccountName().trim());
+        }
+        if (request.getPaymentMethod() != null && !request.getPaymentMethod().isBlank()) {
+            payment.setPaymentMethod(request.getPaymentMethod().trim());
+        }
+
+        String requestedStatus = (request.getStatus() != null && !request.getStatus().isBlank())
+                ? request.getStatus().trim().toUpperCase(Locale.ROOT)
+                : oldStatus;
+
+        if (wasPaid) {
+            boolean amountChanged = request.getAmountVnd() != null
+                    && request.getAmountVnd().compareTo(payment.getAmountVnd()) != 0;
+            boolean creditsChanged = request.getCredits() != null
+                    && request.getCredits().compareTo(payment.getCredits()) != 0;
+            boolean revertingStatus = !"COMPLETED".equals(requestedStatus) && !"SUCCESS".equals(requestedStatus);
+            if (amountChanged || creditsChanged || revertingStatus) {
+                throw new IllegalArgumentException(
+                        "Đơn đã hoàn tất cộng credit vào ví; không thể đổi số tiền hoặc hoàn tác trạng thái tại đây — hãy điều chỉnh tại mục Người dùng & Số dư.");
+            }
+        } else {
+            if (request.getAmountVnd() != null && request.getAmountVnd().signum() > 0) {
+                payment.setAmountVnd(request.getAmountVnd().setScale(0, RoundingMode.HALF_UP));
+            }
+            if (request.getCredits() != null && request.getCredits().signum() > 0) {
+                payment.setCredits(request.getCredits().setScale(0, RoundingMode.HALF_UP));
+            }
+            boolean becomingPaid = "COMPLETED".equals(requestedStatus) || "SUCCESS".equals(requestedStatus);
+            payment.setStatus(becomingPaid ? "COMPLETED" : requestedStatus);
+            payment.setQrUrl(WalletServiceImpl.buildSepayQrUrl(
+                    payment.getBankCode(), payment.getAccountNumber(), payment.getAmountVnd(), payment.getTransferContent()
+            ));
+            if (becomingPaid) {
+                payment.setPaidAt(LocalDateTime.now());
+                payment = paymentRepository.saveAndFlush(payment);
+                creditWalletForAdminPayment(payment, "Admin cập nhật thanh toán hoàn tất: " + payment.getTransferContent());
+                return mapToAdminPayment(payment);
+            }
+        }
+
+        Payment saved = paymentRepository.save(payment);
+        return mapToAdminPayment(saved);
+    }
+
+    @Override
+    @Transactional
+    public void cancelPayment(String paymentId) {
+        Payment payment = paymentRepository.findByPaymentId(paymentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment", "paymentId", paymentId));
+        if ("COMPLETED".equals(payment.getStatus()) || "SUCCESS".equals(payment.getStatus())) {
+            throw new IllegalArgumentException("Không thể hủy giao dịch đã hoàn tất.");
+        }
+        payment.setStatus("CANCELLED");
+        paymentRepository.save(payment);
+        log.info("Admin cancelled payment {}", paymentId);
+    }
+
+    @Override
+    @Transactional
+    public void deletePayment(String paymentId, boolean force) {
+        Payment payment = paymentRepository.findByPaymentId(paymentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment", "paymentId", paymentId));
+        boolean paid = "COMPLETED".equals(payment.getStatus()) || "SUCCESS".equals(payment.getStatus());
+        if (paid && !force) {
+            throw new IllegalArgumentException("Đơn đã hoàn tất cộng credit vào ví; xác nhận force=true để xóa bản ghi lịch sử.");
+        }
+        paymentRepository.delete(payment);
+        log.info("Admin deleted payment {} (force={})", paymentId, force);
+    }
+
+    private void creditWalletForAdminPayment(Payment payment, String description) {
+        Long walletId = payment.getWallet().getId();
+        walletRepository.atomicCreditBalance(walletId, payment.getCredits(), LocalDateTime.now());
+        BigDecimal newBalance = walletRepository.findBalanceById(walletId).orElse(BigDecimal.ZERO);
+
+        walletTransactionRepository.save(WalletTransaction.builder()
+                .wallet(walletRepository.getReferenceById(walletId))
+                .transactionType("DEPOSIT")
+                .amount(payment.getCredits())
+                .balanceAfter(newBalance)
+                .referenceType("PAYMENT")
+                .referenceId(payment.getPaymentId())
+                .description(description)
+                .build());
+    }
+
+    private static String safeStr(String s) {
+        return s != null ? s : "";
     }
 
     @Override
@@ -456,24 +698,15 @@ public class AdminServiceImpl implements AdminService {
             return;
         }
 
-        payment.setStatus("SUCCESS");
+        int transitioned = paymentRepository.markCompletedIfPending(payment.getId());
+        if (transitioned == 0 && "PENDING".equals(payment.getStatus())) {
+            return;
+        }
+        payment.setStatus("COMPLETED");
         payment.setPaidAt(LocalDateTime.now());
         paymentRepository.save(payment);
 
-        Wallet wallet = payment.getWallet();
-        BigDecimal newBalance = wallet.getBalance().add(payment.getCredits());
-        wallet.setBalance(newBalance);
-        walletRepository.save(wallet);
-
-        walletTransactionRepository.save(WalletTransaction.builder()
-                .wallet(wallet)
-                .transactionType("DEPOSIT")
-                .amount(payment.getCredits())
-                .balanceAfter(newBalance)
-                .referenceType("PAYMENT")
-                .referenceId(payment.getPaymentId())
-                .description("Admin duyệt nạp tiền thủ công qua VietQR")
-                .build());
+        creditWalletForAdminPayment(payment, "Admin duyệt nạp tiền thủ công qua VietQR");
     }
 
     @Override
@@ -548,13 +781,30 @@ public class AdminServiceImpl implements AdminService {
         return AdminPaymentResponse.builder()
                 .id(p.getId())
                 .paymentId(p.getPaymentId())
+                .userId(p.getUser() != null ? p.getUser().getId() : null)
                 .userEmail(p.getUser() != null ? p.getUser().getEmail() : "user")
                 .amountVnd(p.getAmountVnd())
                 .credits(p.getCredits())
                 .paymentMethod(p.getPaymentMethod())
                 .transferContent(p.getTransferContent())
+                .bankCode(p.getBankCode())
+                .accountNumber(p.getAccountNumber())
+                .accountName(p.getAccountName())
+                .qrUrl(p.getQrUrl())
                 .status(p.getStatus())
+                .sepayId(p.getSepayId())
+                .gateway(p.getGateway())
+                .code(p.getCode())
+                .referenceCode(p.getReferenceCode())
+                .transferType(p.getTransferType())
+                .accumulated(p.getAccumulated())
+                .subAccount(p.getSubAccount())
+                .transactionDate(p.getTransactionDate())
+                .gatewayTransactionId(p.getGatewayTransactionId())
+                .rawContent(p.getRawContent())
+                .description(p.getDescription())
                 .paidAt(p.getPaidAt())
+                .expiredAt(p.getExpiredAt())
                 .createdAt(p.getCreatedAt())
                 .build();
     }

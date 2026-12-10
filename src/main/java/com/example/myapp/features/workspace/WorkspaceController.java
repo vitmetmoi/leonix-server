@@ -35,6 +35,15 @@ public class WorkspaceController {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success("Tạo dự án thành công", response));
     }
 
+    @PatchMapping("/projects/{id}")
+    public ResponseEntity<ApiResponse<ProjectResponse>> updateProject(
+            @PathVariable Long id,
+            @RequestBody ProjectUpdateRequest request
+    ) {
+        User user = authService.getCurrentUser();
+        return ResponseEntity.ok(ApiResponse.success("Cập nhật dự án thành công", workspaceService.updateProject(user, id, request)));
+    }
+
     @DeleteMapping("/projects/{id}")
     public ResponseEntity<ApiResponse<Void>> deleteProject(@PathVariable Long id) {
         User user = authService.getCurrentUser();

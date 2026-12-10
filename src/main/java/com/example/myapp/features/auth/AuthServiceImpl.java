@@ -401,6 +401,10 @@ public class AuthServiceImpl implements AuthService {
     }
 
     private String hashSha256(String text) {
+        return sha256Hex(text);
+    }
+
+    public static String sha256Hex(String text) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             byte[] encoded = digest.digest(text.getBytes(StandardCharsets.UTF_8));

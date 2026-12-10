@@ -5,6 +5,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Data
@@ -26,5 +27,11 @@ public class MediaAssetResponse {
     private Long projectId;
     private String projectName;
     private String jobUuid;
+    private String modelId;
+    private String model;
+    private String inputMode;
+    private String status;
+    private BigDecimal costCredits;
+    private String promptSnippet;
     private LocalDateTime createdAt;
 }

@@ -49,6 +49,8 @@ public class SecurityConfig {
                     "/models/**",
                     "/pricing/**",
                     "/wallet/webhook/**",
+                    "/wallet/config",
+                    "/webhooks/**",
                     "/prompts/**",
                     "/scripts/config",
                     "/music/categories",
@@ -65,9 +67,20 @@ public class SecurityConfig {
                     "/studio/dub/quote",
                     "/studio/workflow/config",
                     "/studio/ai-editor/config",
-                    "/studio/marketing/config"
+                    "/studio/marketing/config",
+                    "/v1/models",
+                    "/v1/models/**",
+                    "/v1/pricing",
+                    "/v1/openapi.json"
                 ).permitAll()
                 .anyRequest().authenticated()
+            )
+            .exceptionHandling(ex -> ex
+                .authenticationEntryPoint((request, response, authException) -> {
+                    response.setStatus(401);
+                    response.setContentType("application/json;charset=UTF-8");
+                    response.getWriter().write("{\"success\":false,\"message\":\"Thiếu thông tin xác thực, token hết hạn hoặc API key đã thu hồi\"}");
+                })
             )
             .authenticationProvider(authenticationProvider())
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
