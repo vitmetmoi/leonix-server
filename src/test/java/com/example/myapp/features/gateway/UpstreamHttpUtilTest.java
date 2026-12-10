@@ -280,4 +280,54 @@ class UpstreamHttpUtilTest {
         assertTrue(util.resolvePollMapping(endpoint, pollRoot, "transcript_srt").contains("Xin chào!"));
         mockServer.verify();
     }
+
+    @Test
+    void handlesAsyncUpstreamDispatchWhenInitialProgressIsMissingOrNull() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer mockServer = MockRestServiceServer.createServer(restTemplate);
+        UpstreamHttpUtil util = new UpstreamHttpUtil(restTemplate);
+
+        AiModelRepository modelRepo = mock(AiModelRepository.class);
+        AiCapabilityRepository capRepo = mock(AiCapabilityRepository.class);
+        AiUpstreamEndpointRepository endpointRepo = mock(AiUpstreamEndpointRepository.class);
+        AiModelPricingRepository pricingRepo = mock(AiModelPricingRepository.class);
+        AiGatewayServiceImpl gateway = new AiGatewayServiceImpl(modelRepo, capRepo, endpointRepo, pricingRepo, util);
+
+        AiDispatchGroup group = AiDispatchGroup.builder().id(8L).groupCode("dg-grok-video").name("Grok Video").build();
+        AiModel model = AiModel.builder().id("xai/grok-imagine-video").name("Grok Video").provider("xai").serviceType("VIDEO").build();
+        AiCapability cap = AiCapability.builder().id(18L).model(model).capabilityCode("t2v").dispatchGroup(group).isActive(true).build();
+        AiUpstreamEndpoint endpoint = AiUpstreamEndpoint.builder()
+                .id(28L)
+                .dispatchGroup(group)
+                .name("Custom cURL / HTTP Upstream Node")
+                .priority(1)
+                .weight(100)
+                .httpMethod("POST")
+                .endpointUrl("https://api.example.com/v1/video")
+                .pollingUrlTemplate("https://api.example.com/v1/video/{{task_id}}")
+                .headersTemplate("{\"Content-Type\":\"application/json\"}")
+                .requestBodyTemplate("{\"prompt\":\"{{PROMPT}}\"}")
+                .responseMapping("{\"job_id\":\"taskId\"}")
+                .pollResponseMapping("{\"status\":\"status\",\"output_url\":\"videoUrl\"}")
+                .isActive(true)
+                .healthStatus("HEALTHY")
+                .consecutiveFailures(0)
+                .build();
+
+        when(modelRepo.findById("xai/grok-imagine-video")).thenReturn(Optional.of(model));
+        when(capRepo.findByModelIdAndCapabilityCodeAndIsActiveTrue("xai/grok-imagine-video", "t2v")).thenReturn(Optional.of(cap));
+        when(endpointRepo.findByDispatchGroupIdAndIsActiveTrueOrderByPriorityAsc(8L)).thenReturn(List.of(endpoint));
+        when(endpointRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        mockServer.expect(requestTo("https://api.example.com/v1/video"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess("{\"taskId\":\"vid_987654\"}", MediaType.APPLICATION_JSON));
+
+        UpstreamExecutionResult result = gateway.dispatchWithFallback("xai/grok-imagine-video", "t2v", Map.of("PROMPT", "Cafe sunset"));
+        assertTrue(result.isSuccess());
+        assertTrue(result.isAsynchronous());
+        assertEquals("vid_987654", result.getWorkerTaskId());
+        assertNull(result.getProgress());
+        mockServer.verify();
+    }
 }

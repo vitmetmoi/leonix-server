@@ -130,6 +130,26 @@ public class FfmpegMediaService {
             String outputStem
     ) {}
 
+    public record AiEditorClipSpec(
+            String mediaUrl,
+            boolean image,
+            double startSec,
+            double endSec,
+            String overlayText,
+            String voiceoverAudioUrl
+    ) {}
+
+    public record AiEditorTimelineSpec(
+            List<AiEditorClipSpec> clips,
+            String targetAspectRatio,
+            boolean keepOriginalAudio,
+            boolean burnSubtitles,
+            String musicUrl,
+            String trackId,
+            double bgmVolume,
+            String outputStem
+    ) {}
+
     /**
      * Returns true when FFmpeg & FFprobe are enabled and respond cleanly on this host.
      */
@@ -290,12 +310,16 @@ public class FfmpegMediaService {
         }
 
         List<Path> scenePaths = new ArrayList<>();
-        for (String url : sceneVideoUrls) {
-            Path resolved = resolveLocalUploadPath(url);
-            if (resolved == null || !Files.isRegularFile(resolved)) {
-                return MixOutcome.fail("Không tìm thấy file video cục bộ cho cảnh: " + url);
+        try {
+            for (String url : sceneVideoUrls) {
+                Path resolved = resolveOrCacheInputMedia(url);
+                if (resolved == null || !Files.isRegularFile(resolved)) {
+                    return MixOutcome.fail("Không tìm thấy file video cho cảnh: " + url);
+                }
+                scenePaths.add(resolved);
             }
-            scenePaths.add(resolved);
+        } catch (IOException ex) {
+            return MixOutcome.fail("Không tải được video từ URL: " + ex.getMessage());
         }
 
         Path mediaDir = getUploadRoot().resolve("media").normalize();
@@ -1664,5 +1688,233 @@ public class FfmpegMediaService {
         if (val == null) return "";
         String trimmed = val.trim();
         return trimmed.length() <= max ? trimmed : trimmed.substring(0, max - 3) + "...";
+    }
+
+    /**
+     * Trims and normalizes mixed image/video clips into target framing, concatenates seamlessly,
+     * and applies optional voiceover segments, subtitles, and continuous background music.
+     */
+    public MixOutcome renderAiEditorTimeline(AiEditorTimelineSpec spec) {
+        if (!ffmpegEnabled) {
+            return MixOutcome.fail("FFmpeg is disabled in configuration");
+        }
+        if (spec == null || spec.clips() == null || spec.clips().isEmpty()) {
+            return MixOutcome.fail("Chưa có phân cảnh nào trong timeline để dựng.");
+        }
+        if (!isAvailable()) {
+            return MixOutcome.fail("FFmpeg / FFprobe binary chưa sẵn sàng trên máy chủ");
+        }
+
+        int outW = 1280;
+        int outH = 720;
+        String ar = spec.targetAspectRatio() != null ? spec.targetAspectRatio().trim() : "16:9";
+        switch (ar) {
+            case "9:16" -> { outW = 720; outH = 1280; }
+            case "1:1" -> { outW = 720; outH = 720; }
+            case "4:5" -> { outW = 720; outH = 900; }
+            default -> { outW = 1280; outH = 720; }
+        }
+
+        Path mediaDir = getUploadRoot().resolve("media").normalize();
+        try {
+            Files.createDirectories(mediaDir);
+        } catch (IOException ex) {
+            return MixOutcome.fail("Cannot create media directory: " + ex.getMessage());
+        }
+
+        String rand = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String safeStem = sanitizeStem(spec.outputStem(), "aieditor");
+        List<Path> tempSegments = new ArrayList<>();
+        List<DubAudioSegment> dubAudioSegments = new ArrayList<>();
+        Path concatListTmp = mediaDir.resolve(".tmp_ai_list_" + rand + ".txt");
+        Path assembledBaseTmp = mediaDir.resolve(".tmp_ai_base_" + safeStem + "_" + rand + ".mp4");
+
+        try {
+            String ffmpegBin = resolveFfmpegBinary();
+            double cursorSec = 0.0;
+            for (int i = 0; i < spec.clips().size(); i++) {
+                AiEditorClipSpec clip = spec.clips().get(i);
+                Path srcPath = resolveOrCacheInputMedia(clip.mediaUrl());
+                if (srcPath == null || !Files.isRegularFile(srcPath)) {
+                    return MixOutcome.fail("Không tìm thấy media cho cảnh #" + (i + 1) + ": " + clip.mediaUrl());
+                }
+
+                double clipDur = Math.max(1.0, clip.endSec() - clip.startSec());
+                Path segPath = mediaDir.resolve(".tmp_ai_seg_" + rand + "_" + i + ".mp4");
+                tempSegments.add(segPath);
+
+                boolean hasSrcAudio = false;
+                if (!clip.image()) {
+                    try {
+                        VideoStreamInfo info = inspectVideo(srcPath);
+                        hasSrcAudio = info.hasAudio();
+                    } catch (Exception ignored) {
+                    }
+                }
+
+                List<String> cmd = new ArrayList<>();
+                cmd.add(ffmpegBin);
+                cmd.add("-y");
+                if (clip.image()) {
+                    cmd.add("-loop");
+                    cmd.add("1");
+                    cmd.add("-t");
+                    cmd.add(String.format(Locale.US, "%.3f", clipDur));
+                    cmd.add("-i");
+                    cmd.add(srcPath.toAbsolutePath().toString());
+                    cmd.add("-f");
+                    cmd.add("lavfi");
+                    cmd.add("-t");
+                    cmd.add(String.format(Locale.US, "%.3f", clipDur));
+                    cmd.add("-i");
+                    cmd.add("anullsrc=channel_layout=stereo:sample_rate=48000");
+
+                    int totalFrames = Math.max(30, (int) Math.round(clipDur * 30.0));
+                    String vf = String.format(
+                            Locale.US,
+                            "scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,zoompan=z='min(zoom+0.001,1.08)':d=%d:s=%dx%d:fps=30,setsar=1,format=yuv420p",
+                            outW * 2, outH * 2, outW * 2, outH * 2, totalFrames, outW, outH
+                    );
+                    cmd.add("-vf");
+                    cmd.add(vf);
+                    cmd.add("-map");
+                    cmd.add("0:v");
+                    cmd.add("-map");
+                    cmd.add("1:a");
+                } else {
+                    cmd.add("-ss");
+                    cmd.add(String.format(Locale.US, "%.3f", Math.max(0.0, clip.startSec())));
+                    cmd.add("-t");
+                    cmd.add(String.format(Locale.US, "%.3f", clipDur));
+                    cmd.add("-i");
+                    cmd.add(srcPath.toAbsolutePath().toString());
+                    if (!hasSrcAudio || !spec.keepOriginalAudio()) {
+                        cmd.add("-f");
+                        cmd.add("lavfi");
+                        cmd.add("-t");
+                        cmd.add(String.format(Locale.US, "%.3f", clipDur));
+                        cmd.add("-i");
+                        cmd.add("anullsrc=channel_layout=stereo:sample_rate=48000");
+                    }
+                    String vf = String.format(
+                            Locale.US,
+                            "scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,setsar=1,fps=30,format=yuv420p",
+                            outW, outH, outW, outH
+                    );
+                    cmd.add("-vf");
+                    cmd.add(vf);
+                    cmd.add("-map");
+                    cmd.add("0:v");
+                    cmd.add("-map");
+                    cmd.add(hasSrcAudio && spec.keepOriginalAudio() ? "0:a" : "1:a");
+                }
+
+                cmd.add("-c:v");
+                cmd.add("libx264");
+                cmd.add("-preset");
+                cmd.add("veryfast");
+                cmd.add("-c:a");
+                cmd.add("aac");
+                cmd.add("-ar");
+                cmd.add("48000");
+                cmd.add("-ac");
+                cmd.add("2");
+                cmd.add("-shortest");
+                cmd.add(segPath.toAbsolutePath().toString());
+
+                CommandResult segRes = commandRunner.run(cmd, Math.max(45L, timeoutSeconds));
+                if (segRes.exitCode() != 0 || !Files.isRegularFile(segPath)) {
+                    return MixOutcome.fail("Chuẩn hóa cảnh #" + (i + 1) + " thất bại: " + truncate(segRes.output(), 240));
+                }
+
+                String subText = clip.overlayText() != null ? clip.overlayText().trim() : "";
+                if (clip.voiceoverAudioUrl() != null && !clip.voiceoverAudioUrl().isBlank()) {
+                    dubAudioSegments.add(new DubAudioSegment(
+                            clip.voiceoverAudioUrl(),
+                            cursorSec,
+                            cursorSec + clipDur,
+                            subText
+                    ));
+                } else if (!subText.isBlank()) {
+                    dubAudioSegments.add(new DubAudioSegment(
+                            null,
+                            cursorSec,
+                            cursorSec + clipDur,
+                            subText
+                    ));
+                }
+                cursorSec += clipDur;
+            }
+
+            StringBuilder listSb = new StringBuilder();
+            for (Path p : tempSegments) {
+                String esc = p.toAbsolutePath().normalize().toString().replace("\\", "/").replace("'", "'\\''");
+                listSb.append("file '").append(esc).append("'\n");
+            }
+            Files.writeString(concatListTmp, listSb.toString(), StandardCharsets.UTF_8);
+
+            List<String> concatCmd = List.of(
+                    ffmpegBin, "-y",
+                    "-f", "concat", "-safe", "0",
+                    "-i", concatListTmp.toAbsolutePath().toString(),
+                    "-c", "copy",
+                    "-movflags", "+faststart",
+                    assembledBaseTmp.toAbsolutePath().toString()
+            );
+            CommandResult concatRes = commandRunner.run(concatCmd, Math.max(60L, timeoutSeconds));
+            if (concatRes.exitCode() != 0 || !Files.isRegularFile(assembledBaseTmp)) {
+                return MixOutcome.fail("Ghép nối timeline thất bại: " + truncate(concatRes.output(), 240));
+            }
+
+            boolean hasVoice = dubAudioSegments.stream().anyMatch(s -> s.audioUrl() != null && !s.audioUrl().isBlank());
+            boolean needsPostMix = hasVoice
+                    || spec.burnSubtitles()
+                    || (spec.musicUrl() != null && !spec.musicUrl().isBlank())
+                    || (spec.trackId() != null && !spec.trackId().isBlank());
+
+            if (!needsPostMix) {
+                Path finalOut = mediaDir.resolve("aieditor_" + safeStem + "_" + rand + ".mp4");
+                Files.move(assembledBaseTmp, finalOut);
+                return MixOutcome.ok(toPublicUploadUrl(finalOut));
+            }
+
+            String baseUrl = toPublicUploadUrl(assembledBaseTmp);
+            double origVol = spec.keepOriginalAudio() ? (hasVoice ? 0.35 : 1.0) : 0.0;
+            return renderDubbedVideo(new DubRenderSpec(
+                    baseUrl,
+                    hasVoice ? "VOICEOVER" : "SUBTITLE_ONLY",
+                    dubAudioSegments,
+                    !spec.keepOriginalAudio(),
+                    false,
+                    origVol,
+                    1.0,
+                    spec.musicUrl(),
+                    spec.trackId(),
+                    spec.bgmVolume(),
+                    spec.burnSubtitles(),
+                    null,
+                    null,
+                    true,
+                    "Montserrat",
+                    5,
+                    "#FFFFFF",
+                    "#FDE047",
+                    "#000000",
+                    3,
+                    false,
+                    false,
+                    84,
+                    "aieditor_" + safeStem
+            ));
+        } catch (IOException ex) {
+            return MixOutcome.fail("Lỗi I/O dựng video AI Editor: " + ex.getMessage());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return MixOutcome.fail("Tiến trình dựng video bị gián đoạn");
+        } finally {
+            for (Path p : tempSegments) deleteQuietly(p);
+            deleteQuietly(concatListTmp);
+            deleteQuietly(assembledBaseTmp);
+        }
     }
 }

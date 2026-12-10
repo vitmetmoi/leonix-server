@@ -64,6 +64,18 @@ public class MarketingFeatureConfig {
     private BigDecimal sttCostPerMinute = BigDecimal.ZERO;
 
     @Builder.Default
+    @Column(name = "workflow_ai_cost_per_scene", nullable = false, precision = 12, scale = 2)
+    private BigDecimal workflowAiCostPerScene = new BigDecimal("99.00");
+
+    @Builder.Default
+    @Column(name = "workflow_edit_cost", nullable = false, precision = 12, scale = 2)
+    private BigDecimal workflowEditCost = new BigDecimal("149.00");
+
+    @Builder.Default
+    @Column(name = "ai_editor_plan_cost", nullable = false, precision = 12, scale = 2)
+    private BigDecimal aiEditorPlanCost = new BigDecimal("490.00");
+
+    @Builder.Default
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
 

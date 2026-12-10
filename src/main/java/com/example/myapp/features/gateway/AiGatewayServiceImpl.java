@@ -255,7 +255,7 @@ public class AiGatewayServiceImpl implements AiGatewayService {
                         .pollingUrlTemplate(upstream.getPollingUrlTemplate())
                         .responseMapping(upstream.getResponseMapping())
                         .status(completedNow && status == null ? "COMPLETED" : status)
-                        .progress(completedNow && hasOutput ? 100 : initialProgress)
+                        .progress(completedNow && hasOutput ? Integer.valueOf(100) : initialProgress)
                         .transcriptSrt(transcriptSrt)
                         .asynchronous(!completedNow);
 

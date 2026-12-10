@@ -130,13 +130,13 @@ public class WalletServiceImpl implements WalletService {
         payment.setPaidAt(LocalDateTime.now());
         paymentRepository.save(payment);
 
-        Wallet wallet = payment.getWallet();
-        BigDecimal newBalance = wallet.getBalance().add(payment.getCredits());
-        wallet.setBalance(newBalance);
-        walletRepository.save(wallet);
+        Long walletId = payment.getWallet() != null ? payment.getWallet().getId() : ensureWalletId(payment.getUser());
+        LocalDateTime now = LocalDateTime.now();
+        walletRepository.atomicCreditBalance(walletId, payment.getCredits(), now);
+        BigDecimal newBalance = walletRepository.findBalanceById(walletId).orElse(BigDecimal.ZERO);
 
         WalletTransaction tx = WalletTransaction.builder()
-                .wallet(wallet)
+                .wallet(walletRepository.getReferenceById(walletId))
                 .transactionType("DEPOSIT")
                 .amount(payment.getCredits())
                 .balanceAfter(newBalance)
@@ -147,86 +147,82 @@ public class WalletServiceImpl implements WalletService {
         walletTransactionRepository.save(tx);
 
         log.info("Payment {} successfully credited. User ID={}, new balance={}",
-                payment.getPaymentId(), wallet.getUser().getId(), newBalance);
+                payment.getPaymentId(), payment.getUser().getId(), newBalance);
 
         return mapToPaymentResponse(payment);
+    }
+
+    private Long ensureWalletId(User user) {
+        return walletRepository.findIdByUserId(user.getId())
+                .orElseGet(() -> getOrCreateWallet(user).getId());
     }
 
     @Override
     @Transactional
     public void reserveCredits(User user, BigDecimal amount, String jobUuid) {
-        Wallet wallet = getOrCreateWallet(user);
-        if (wallet.getAvailable().compareTo(amount) < 0) {
+        BigDecimal safeAmount = amount != null ? amount : BigDecimal.ZERO;
+        Long walletId = ensureWalletId(user);
+        int updated = walletRepository.atomicReserve(user.getId(), safeAmount, LocalDateTime.now());
+        if (updated == 0) {
+            BigDecimal available = walletRepository.findAvailableByUserId(user.getId()).orElse(BigDecimal.ZERO);
             throw new IllegalStateException("Số dư khả dụng không đủ để thực hiện (" +
-                    wallet.getAvailable() + " < " + amount + " credits)");
+                    available + " < " + safeAmount + " credits)");
         }
 
-        wallet.setReserved(wallet.getReserved().add(amount));
-        walletRepository.save(wallet);
-
+        BigDecimal currentBalance = walletRepository.findBalanceById(walletId).orElse(BigDecimal.ZERO);
         WalletTransaction tx = WalletTransaction.builder()
-                .wallet(wallet)
+                .wallet(walletRepository.getReferenceById(walletId))
                 .transactionType("JOB_RESERVE")
-                .amount(amount.negate())
-                .balanceAfter(wallet.getBalance())
+                .amount(safeAmount.negate())
+                .balanceAfter(currentBalance)
                 .referenceType("AI_JOB")
                 .referenceId(jobUuid)
                 .description("Tạm khóa credit cho tác vụ " + jobUuid)
                 .build();
         walletTransactionRepository.save(tx);
-        log.info("Reserved {} credits for user {} on job {}", amount, user.getEmail(), jobUuid);
+        log.info("Reserved {} credits for user {} on job {}", safeAmount, user.getEmail(), jobUuid);
     }
 
     @Override
     @Transactional
     public void settleCredits(User user, BigDecimal amount, String jobUuid) {
-        Wallet wallet = getOrCreateWallet(user);
-        BigDecimal newBalance = wallet.getBalance().subtract(amount);
-        BigDecimal newReserved = wallet.getReserved().subtract(amount);
-        if (newReserved.compareTo(BigDecimal.ZERO) < 0) {
-            newReserved = BigDecimal.ZERO;
-        }
-
-        wallet.setBalance(newBalance);
-        wallet.setReserved(newReserved);
-        walletRepository.save(wallet);
+        BigDecimal safeAmount = amount != null ? amount : BigDecimal.ZERO;
+        Long walletId = ensureWalletId(user);
+        walletRepository.atomicSettle(user.getId(), safeAmount, LocalDateTime.now());
+        BigDecimal newBalance = walletRepository.findBalanceById(walletId).orElse(BigDecimal.ZERO);
 
         WalletTransaction tx = WalletTransaction.builder()
-                .wallet(wallet)
+                .wallet(walletRepository.getReferenceById(walletId))
                 .transactionType("JOB_SETTLE")
-                .amount(amount.negate())
+                .amount(safeAmount.negate())
                 .balanceAfter(newBalance)
                 .referenceType("AI_JOB")
                 .referenceId(jobUuid)
                 .description("Khấu trừ credit hoàn thành tác vụ " + jobUuid)
                 .build();
         walletTransactionRepository.save(tx);
-        log.info("Settled {} credits for user {} on job {}", amount, user.getEmail(), jobUuid);
+        log.info("Settled {} credits for user {} on job {}", safeAmount, user.getEmail(), jobUuid);
     }
 
     @Override
     @Transactional
     public void refundCredits(User user, BigDecimal amount, String jobUuid) {
-        Wallet wallet = getOrCreateWallet(user);
-        BigDecimal newReserved = wallet.getReserved().subtract(amount);
-        if (newReserved.compareTo(BigDecimal.ZERO) < 0) {
-            newReserved = BigDecimal.ZERO;
-        }
-
-        wallet.setReserved(newReserved);
-        walletRepository.save(wallet);
+        BigDecimal safeAmount = amount != null ? amount : BigDecimal.ZERO;
+        Long walletId = ensureWalletId(user);
+        walletRepository.atomicRefund(user.getId(), safeAmount, LocalDateTime.now());
+        BigDecimal currentBalance = walletRepository.findBalanceById(walletId).orElse(BigDecimal.ZERO);
 
         WalletTransaction tx = WalletTransaction.builder()
-                .wallet(wallet)
+                .wallet(walletRepository.getReferenceById(walletId))
                 .transactionType("JOB_REFUND")
-                .amount(amount)
-                .balanceAfter(wallet.getBalance())
+                .amount(safeAmount)
+                .balanceAfter(currentBalance)
                 .referenceType("AI_JOB")
                 .referenceId(jobUuid)
                 .description("Hoàn lại credit do tác vụ " + jobUuid + " thất bại")
                 .build();
         walletTransactionRepository.save(tx);
-        log.info("Refunded reserved {} credits for user {} on job {}", amount, user.getEmail(), jobUuid);
+        log.info("Refunded reserved {} credits for user {} on job {}", safeAmount, user.getEmail(), jobUuid);
     }
 
     @Override

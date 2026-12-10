@@ -63,6 +63,8 @@ public class SecurityConfig {
                     "/studio/dub/config",
                     "/studio/dub/transcribe/quote",
                     "/studio/dub/quote",
+                    "/studio/workflow/config",
+                    "/studio/ai-editor/config",
                     "/studio/marketing/config"
                 ).permitAll()
                 .anyRequest().authenticated()

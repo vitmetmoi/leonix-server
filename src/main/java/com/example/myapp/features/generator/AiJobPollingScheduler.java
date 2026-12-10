@@ -8,7 +8,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URI;
 import java.util.HashMap;
@@ -27,7 +26,6 @@ public class AiJobPollingScheduler {
     private final AiJobService aiJobService;
 
     @Scheduled(fixedDelayString = "${app.ai-job.poll-interval-ms:4000}")
-    @Transactional
     public void pollActiveJobs() {
         List<AiJob> jobs = aiJobRepository.findByStatusInAndWorkerTaskIdIsNotNull(
                 List.of("QUEUED", "PROCESSING"));
@@ -42,7 +40,6 @@ public class AiJobPollingScheduler {
     }
 
     /** Poll a single queued/processing job immediately (used by synchronous TTS callers). */
-    @Transactional
     public void pollJobByUuid(String jobUuid) {
         if (jobUuid == null || jobUuid.isBlank()) {
             return;

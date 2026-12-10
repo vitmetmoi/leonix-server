@@ -18,10 +18,13 @@ import com.example.myapp.features.workspace.ProjectRepository;
 import com.example.myapp.features.requestaudit.RequestAuditService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -45,231 +48,282 @@ public class AiJobServiceImpl implements AiJobService {
     private final RequestAuditService requestAuditService;
     private final ApplicationEventPublisher eventPublisher;
 
+    @Autowired(required = false)
+    private PlatformTransactionManager transactionManager;
+
+    private record PreparedJob(Long jobId, String jobUuid, String modelId, BigDecimal cost, Map<String, Object> dispatchParams, Long projectId) {}
+
+    private <T> T inTx(java.util.function.Supplier<T> action) {
+        if (transactionManager == null) {
+            return action.get();
+        }
+        return new TransactionTemplate(transactionManager).execute(status -> action.get());
+    }
+
     @Override
-    @Transactional
     public AiJobResponse createVideoJob(User user, CreateVideoJobRequest request) {
         String jobUuid = "job_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         log.info("Creating video job {} for user {}", jobUuid, user.getEmail());
 
-        AiModel model = getOrRegisterModel(request.getModel(), "VIDEO", "xai");
-        Project project = getProjectIfPresent(request.getProjectId(), user);
+        PreparedJob prepared = inTx(() -> {
+            AiModel model = getOrRegisterModel(request.getModel(), "VIDEO", "xai");
+            Project project = getProjectIfPresent(request.getProjectId(), user);
+            BigDecimal cost = aiGatewayService.calculatePrice(
+                    model.getId(), request.getMode(), request.getResolution(), request.getDuration(), null);
 
-        BigDecimal cost = aiGatewayService.calculatePrice(
-                model.getId(), request.getMode(), request.getResolution(), request.getDuration(), null);
+            reserveCreditsSafely(user, cost, jobUuid, model, "VIDEO");
 
-        // Reserve credit before execution
-        reserveCreditsSafely(user, cost, jobUuid, model, "VIDEO");
+            AiJob job = AiJob.builder()
+                    .jobUuid(jobUuid)
+                    .user(user)
+                    .project(project)
+                    .model(model)
+                    .serviceType("VIDEO")
+                    .inputMode(request.getMode())
+                    .prompt(request.getPrompt())
+                    .negativePrompt(request.getNegativePrompt())
+                    .params(String.format("{\"duration\":\"%s\",\"resolution\":\"%s\",\"aspectRatio\":\"%s\"}",
+                            request.getDuration(), request.getResolution(), request.getAspectRatio()))
+                    .status("PROCESSING")
+                    .progress(25)
+                    .costCredits(cost)
+                    .build();
 
-        AiJob job = AiJob.builder()
-                .jobUuid(jobUuid)
-                .user(user)
-                .project(project)
-                .model(model)
-                .serviceType("VIDEO")
-                .inputMode(request.getMode())
-                .prompt(request.getPrompt())
-                .negativePrompt(request.getNegativePrompt())
-                .params(String.format("{\"duration\":\"%s\",\"resolution\":\"%s\",\"aspectRatio\":\"%s\"}",
-                        request.getDuration(), request.getResolution(), request.getAspectRatio()))
-                .status("PROCESSING")
-                .progress(25)
-                .costCredits(cost)
-                .build();
-
-        AiJob savedJob = aiJobRepository.save(job);
-
-        // Save reference media if any
-        if (request.getReferenceImages() != null) {
-            for (String refUrl : request.getReferenceImages()) {
-                JobReferenceMedia refMedia = JobReferenceMedia.builder()
-                        .job(savedJob)
-                        .mediaType("STYLE_REFERENCE")
-                        .fileUrl(refUrl)
-                        .build();
-                jobReferenceMediaRepository.save(refMedia);
+            AiJob savedJob = aiJobRepository.save(job);
+            if (request.getReferenceImages() != null) {
+                for (String refUrl : request.getReferenceImages()) {
+                    jobReferenceMediaRepository.save(JobReferenceMedia.builder()
+                            .job(savedJob)
+                            .mediaType("STYLE_REFERENCE")
+                            .fileUrl(refUrl)
+                            .build());
+                }
             }
-        }
+            if (request.getDrivingVideoUrl() != null && !request.getDrivingVideoUrl().isBlank()) {
+                jobReferenceMediaRepository.save(JobReferenceMedia.builder()
+                        .job(savedJob)
+                        .mediaType("DRIVING_VIDEO")
+                        .fileUrl(request.getDrivingVideoUrl().trim())
+                        .build());
+            }
 
-        // Dispatch to AI gateway with fallback cURL chain
-        Map<String, Object> dispatchParams = buildMediaDispatchParams(
-                model.getId(),
-                request.getPrompt(),
-                request.getMode(),
-                request.getDuration(),
-                request.getResolution(),
-                request.getAspectRatio(),
-                request.getReferenceImages()
-        );
+            Map<String, Object> dispatchParams = buildMediaDispatchParams(
+                    model.getId(),
+                    request.getPrompt(),
+                    request.getMode(),
+                    request.getDuration(),
+                    request.getResolution(),
+                    request.getAspectRatio(),
+                    request.getReferenceImages(),
+                    request.getDrivingVideoUrl()
+            );
+            return new PreparedJob(savedJob.getId(), jobUuid, model.getId(), cost, dispatchParams, project != null ? project.getId() : null);
+        });
 
-        UpstreamExecutionResult dispatchResult = aiGatewayService.dispatchWithFallback(
-                model.getId(), request.getMode(), dispatchParams);
+        UpstreamExecutionResult dispatchResult = dispatchSafely(prepared, request.getMode(), user);
 
-        if (!dispatchResult.isSuccess()) {
-            return handleDispatchFailure(savedJob, user, cost, dispatchParams, dispatchResult);
-        }
+        return inTx(() -> {
+            AiJob savedJob = aiJobRepository.findById(prepared.jobId())
+                    .orElseThrow(() -> new ResourceNotFoundException("AiJob", "id", prepared.jobId()));
+            Project project = getProjectIfPresent(prepared.projectId(), user);
 
-        // Job succeeded. If the upstream reported a completed result inline, finalize now;
-        // otherwise keep the job PROCESSING so the polling scheduler can advance it.
-        savedJob.setWorkerTaskId(dispatchResult.getWorkerTaskId());
-        savedJob.setUpstreamEndpointId(dispatchResult.getUpstreamEndpointId());
+            if (!dispatchResult.isSuccess()) {
+                return handleDispatchFailure(savedJob, user, prepared.cost(), prepared.dispatchParams(), dispatchResult);
+            }
 
-        if (dispatchResult.isAsynchronous()) {
-            savedJob.setStatus("PROCESSING");
-            savedJob.setProgress(25);
-            aiJobRepository.save(savedJob);
-            log.info("Video job {} is asynchronous (upstream '{}'), awaiting polling", jobUuid, dispatchResult.getUpstreamName());
+            savedJob.setWorkerTaskId(dispatchResult.getWorkerTaskId());
+            savedJob.setUpstreamEndpointId(dispatchResult.getUpstreamEndpointId());
+
+            if (dispatchResult.isAsynchronous()) {
+                savedJob.setStatus("PROCESSING");
+                savedJob.setProgress(25);
+                aiJobRepository.save(savedJob);
+                log.info("Video job {} is asynchronous (upstream '{}'), awaiting polling", jobUuid, dispatchResult.getUpstreamName());
+                return mapToJobResponse(savedJob);
+            }
+
+            String outputUrl = (dispatchResult.getOutputUrl() != null && !dispatchResult.getOutputUrl().isBlank())
+                    ? dispatchResult.getOutputUrl()
+                    : "/uploads/media/video_" + jobUuid + ".mp4";
+            completeJob(savedJob, user, project, "VIDEO", outputUrl, request.getPrompt());
             return mapToJobResponse(savedJob);
-        }
-
-        String outputUrl = (dispatchResult.getOutputUrl() != null && !dispatchResult.getOutputUrl().isBlank())
-                ? dispatchResult.getOutputUrl()
-                : "/uploads/media/video_" + jobUuid + ".mp4";
-        completeJob(savedJob, user, project, "VIDEO", outputUrl, request.getPrompt());
-        return mapToJobResponse(savedJob);
+        });
     }
 
     @Override
-    @Transactional
     public AiJobResponse createImageJob(User user, CreateImageJobRequest request) {
         String jobUuid = "job_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         log.info("Creating image job {} for user {}", jobUuid, user.getEmail());
 
-        AiModel model = getOrRegisterModel(request.getModel(), "IMAGE", "google");
-        Project project = getProjectIfPresent(request.getProjectId(), user);
+        PreparedJob prepared = inTx(() -> {
+            AiModel model = getOrRegisterModel(request.getModel(), "IMAGE", "google");
+            Project project = getProjectIfPresent(request.getProjectId(), user);
+            BigDecimal cost = aiGatewayService.calculatePrice(
+                    model.getId(), request.getMode(), request.getResolution(), null, null);
 
-        BigDecimal cost = aiGatewayService.calculatePrice(
-                model.getId(), request.getMode(), request.getResolution(), null, null);
+            reserveCreditsSafely(user, cost, jobUuid, model, "IMAGE");
 
-        // Reserve credit
-        reserveCreditsSafely(user, cost, jobUuid, model, "IMAGE");
+            AiJob job = AiJob.builder()
+                    .jobUuid(jobUuid)
+                    .user(user)
+                    .project(project)
+                    .model(model)
+                    .serviceType("IMAGE")
+                    .inputMode(request.getMode())
+                    .prompt(request.getPrompt())
+                    .params(String.format("{\"resolution\":\"%s\",\"aspectRatio\":\"%s\"}",
+                            request.getResolution(), request.getAspectRatio()))
+                    .status("PROCESSING")
+                    .progress(50)
+                    .costCredits(cost)
+                    .build();
 
-        AiJob job = AiJob.builder()
-                .jobUuid(jobUuid)
-                .user(user)
-                .project(project)
-                .model(model)
-                .serviceType("IMAGE")
-                .inputMode(request.getMode())
-                .prompt(request.getPrompt())
-                .params(String.format("{\"resolution\":\"%s\",\"aspectRatio\":\"%s\"}",
-                        request.getResolution(), request.getAspectRatio()))
-                .status("PROCESSING")
-                .progress(50)
-                .costCredits(cost)
-                .build();
+            AiJob savedJob = aiJobRepository.save(job);
+            Map<String, Object> dispatchParams = buildMediaDispatchParams(
+                    model.getId(),
+                    request.getPrompt(),
+                    request.getMode() != null && !request.getMode().isBlank() ? request.getMode() : "t2i",
+                    null,
+                    request.getResolution() != null && !request.getResolution().isBlank() ? request.getResolution() : "1k",
+                    request.getAspectRatio() != null && !request.getAspectRatio().isBlank() ? request.getAspectRatio() : "1:1",
+                    request.getReferenceImages(),
+                    null
+            );
+            return new PreparedJob(savedJob.getId(), jobUuid, model.getId(), cost, dispatchParams, project != null ? project.getId() : null);
+        });
 
-        AiJob savedJob = aiJobRepository.save(job);
+        UpstreamExecutionResult dispatchResult = dispatchSafely(prepared, request.getMode(), user);
 
-        Map<String, Object> dispatchParams = buildMediaDispatchParams(
-                model.getId(),
-                request.getPrompt(),
-                request.getMode() != null && !request.getMode().isBlank() ? request.getMode() : "t2i",
-                null,
-                request.getResolution() != null && !request.getResolution().isBlank() ? request.getResolution() : "1k",
-                request.getAspectRatio() != null && !request.getAspectRatio().isBlank() ? request.getAspectRatio() : "1:1",
-                request.getReferenceImages()
-        );
+        return inTx(() -> {
+            AiJob savedJob = aiJobRepository.findById(prepared.jobId())
+                    .orElseThrow(() -> new ResourceNotFoundException("AiJob", "id", prepared.jobId()));
+            Project project = getProjectIfPresent(prepared.projectId(), user);
 
-        UpstreamExecutionResult dispatchResult = aiGatewayService.dispatchWithFallback(
-                model.getId(), request.getMode(), dispatchParams);
+            if (!dispatchResult.isSuccess()) {
+                return handleDispatchFailure(savedJob, user, prepared.cost(), prepared.dispatchParams(), dispatchResult);
+            }
 
-        if (!dispatchResult.isSuccess()) {
-            return handleDispatchFailure(savedJob, user, cost, dispatchParams, dispatchResult);
-        }
+            String outputUrl = (dispatchResult.getOutputUrl() != null && !dispatchResult.getOutputUrl().isBlank())
+                    ? dispatchResult.getOutputUrl()
+                    : "/uploads/media/img_" + jobUuid + ".png";
 
-        String outputUrl = (dispatchResult.getOutputUrl() != null && !dispatchResult.getOutputUrl().isBlank())
-                ? dispatchResult.getOutputUrl()
-                : "/uploads/media/img_" + jobUuid + ".png";
+            savedJob.setStatus("COMPLETED");
+            savedJob.setProgress(100);
+            savedJob.setOutputMediaUrl(outputUrl);
+            savedJob.setWorkerTaskId(dispatchResult.getWorkerTaskId());
+            savedJob.setFinishedAt(LocalDateTime.now());
+            aiJobRepository.save(savedJob);
 
-        savedJob.setStatus("COMPLETED");
-        savedJob.setProgress(100);
-        savedJob.setOutputMediaUrl(outputUrl);
-        savedJob.setWorkerTaskId(dispatchResult.getWorkerTaskId());
-        savedJob.setFinishedAt(LocalDateTime.now());
-        aiJobRepository.save(savedJob);
+            walletService.settleCredits(user, prepared.cost(), jobUuid);
+            createMediaAsset(user, project, savedJob, "IMAGE", outputUrl, request.getPrompt());
 
-        walletService.settleCredits(user, cost, jobUuid);
-        createMediaAsset(user, project, savedJob, "IMAGE", outputUrl, request.getPrompt());
-
-        return mapToJobResponse(savedJob);
+            return mapToJobResponse(savedJob);
+        });
     }
 
     @Override
-    @Transactional
     public AiJobResponse createVoiceJob(User user, CreateVoiceJobRequest request) {
         String jobUuid = "job_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         log.info("Creating voice job {} for user {}", jobUuid, user.getEmail());
 
-        String defaultProvider = (request.getProvider() != null && !request.getProvider().isBlank())
-                ? request.getProvider().trim().toLowerCase(Locale.ROOT)
-                : "elevenlabs";
-        AiModel model = getOrRegisterModel(request.getModel(), "VOICE", defaultProvider);
-        String resolvedProvider = VoiceModelHelper.resolveVoiceProvider(model, request.getProvider());
-        String requestedLang = (request.getLanguage() != null && !request.getLanguage().isBlank())
-                ? request.getLanguage().trim()
-                : "vi";
-        if (!VoiceModelHelper.isLanguageSupported(model.getId(), resolvedProvider, requestedLang)) {
-            throw new IllegalArgumentException(VoiceModelHelper.unsupportedLanguageError(
-                    model.getName() != null ? model.getName() : model.getId(),
-                    resolvedProvider,
-                    requestedLang
-            ));
-        }
-        Project project = getProjectIfPresent(request.getProjectId(), user);
+        PreparedJob prepared = inTx(() -> {
+            String defaultProvider = (request.getProvider() != null && !request.getProvider().isBlank())
+                    ? request.getProvider().trim().toLowerCase(Locale.ROOT)
+                    : "elevenlabs";
+            AiModel model = getOrRegisterModel(request.getModel(), "VOICE", defaultProvider);
+            String resolvedProvider = VoiceModelHelper.resolveVoiceProvider(model, request.getProvider());
+            String requestedLang = (request.getLanguage() != null && !request.getLanguage().isBlank())
+                    ? request.getLanguage().trim()
+                    : "vi";
+            if (!VoiceModelHelper.isLanguageSupported(model.getId(), resolvedProvider, requestedLang)) {
+                throw new IllegalArgumentException(VoiceModelHelper.unsupportedLanguageError(
+                        model.getName() != null ? model.getName() : model.getId(),
+                        resolvedProvider,
+                        requestedLang
+                ));
+            }
+            Project project = getProjectIfPresent(request.getProjectId(), user);
 
-        int charCount = request.getText() != null ? request.getText().length() : 0;
-        BigDecimal baseCost = aiGatewayService.calculatePrice(model.getId(), "tts", null, null, charCount);
-        if (Boolean.TRUE.equals(request.getExportSrt())) {
-            baseCost = baseCost.multiply(BigDecimal.valueOf(1.15)); // +15% surcharge for SRT
-        }
+            int charCount = request.getText() != null ? request.getText().length() : 0;
+            BigDecimal baseCost = aiGatewayService.calculatePrice(model.getId(), "tts", null, null, charCount);
+            if (Boolean.TRUE.equals(request.getExportSrt())) {
+                baseCost = baseCost.multiply(BigDecimal.valueOf(1.15)); // +15% surcharge for SRT
+            }
 
-        reserveCreditsSafely(user, baseCost, jobUuid, model, "VOICE");
+            reserveCreditsSafely(user, baseCost, jobUuid, model, "VOICE");
 
-        AiJob job = AiJob.builder()
-                .jobUuid(jobUuid)
-                .user(user)
-                .project(project)
-                .model(model)
-                .serviceType("VOICE")
-                .inputMode("tts")
-                .prompt(request.getText())
-                .params(String.format("{\"voiceId\":\"%s\",\"language\":\"%s\",\"speed\":%s,\"exportSrt\":%s}",
-                        request.getVoiceId(), request.getLanguage(), request.getSpeed(), request.getExportSrt()))
-                .status("PROCESSING")
-                .progress(20)
-                .costCredits(baseCost)
-                .build();
+            AiJob job = AiJob.builder()
+                    .jobUuid(jobUuid)
+                    .user(user)
+                    .project(project)
+                    .model(model)
+                    .serviceType("VOICE")
+                    .inputMode("tts")
+                    .prompt(request.getText())
+                    .params(String.format("{\"voiceId\":\"%s\",\"language\":\"%s\",\"speed\":%s,\"exportSrt\":%s}",
+                            request.getVoiceId(), request.getLanguage(), request.getSpeed(), request.getExportSrt()))
+                    .status("PROCESSING")
+                    .progress(20)
+                    .costCredits(baseCost)
+                    .build();
 
-        AiJob savedJob = aiJobRepository.save(job);
+            AiJob savedJob = aiJobRepository.save(job);
+            Map<String, Object> dispatchParams = buildVoiceDispatchParams(model, request);
+            return new PreparedJob(savedJob.getId(), jobUuid, model.getId(), baseCost, dispatchParams, project != null ? project.getId() : null);
+        });
 
-        Map<String, Object> dispatchParams = buildVoiceDispatchParams(model, request);
+        UpstreamExecutionResult dispatchResult = dispatchSafely(prepared, "tts", user);
 
-        UpstreamExecutionResult dispatchResult = aiGatewayService.dispatchWithFallback(
-                model.getId(), "tts", dispatchParams);
+        return inTx(() -> {
+            AiJob savedJob = aiJobRepository.findById(prepared.jobId())
+                    .orElseThrow(() -> new ResourceNotFoundException("AiJob", "id", prepared.jobId()));
+            Project project = getProjectIfPresent(prepared.projectId(), user);
 
-        if (!dispatchResult.isSuccess()) {
-            return handleDispatchFailure(savedJob, user, baseCost, dispatchParams, dispatchResult);
-        }
+            if (!dispatchResult.isSuccess()) {
+                return handleDispatchFailure(savedJob, user, prepared.cost(), prepared.dispatchParams(), dispatchResult);
+            }
 
-        savedJob.setWorkerTaskId(dispatchResult.getWorkerTaskId());
-        savedJob.setUpstreamEndpointId(dispatchResult.getUpstreamEndpointId());
-        if (dispatchResult.getTranscriptSrt() != null && !dispatchResult.getTranscriptSrt().isBlank()) {
-            savedJob.setTranscriptSrt(dispatchResult.getTranscriptSrt());
-        }
+            savedJob.setWorkerTaskId(dispatchResult.getWorkerTaskId());
+            savedJob.setUpstreamEndpointId(dispatchResult.getUpstreamEndpointId());
+            if (dispatchResult.getTranscriptSrt() != null && !dispatchResult.getTranscriptSrt().isBlank()) {
+                savedJob.setTranscriptSrt(dispatchResult.getTranscriptSrt());
+            }
 
-        if (dispatchResult.isAsynchronous()) {
-            savedJob.setStatus("PROCESSING");
-            savedJob.setProgress(dispatchResult.getProgress() != null ? dispatchResult.getProgress() : 10);
-            aiJobRepository.save(savedJob);
-            log.info("Voice job {} is asynchronous (upstream '{}'), awaiting polling", jobUuid, dispatchResult.getUpstreamName());
+            if (dispatchResult.isAsynchronous()) {
+                savedJob.setStatus("PROCESSING");
+                savedJob.setProgress(dispatchResult.getProgress() != null ? dispatchResult.getProgress() : 10);
+                aiJobRepository.save(savedJob);
+                log.info("Voice job {} is asynchronous (upstream '{}'), awaiting polling", jobUuid, dispatchResult.getUpstreamName());
+                return mapToJobResponse(savedJob);
+            }
+
+            String outputUrl = (dispatchResult.getOutputUrl() != null && !dispatchResult.getOutputUrl().isBlank())
+                    ? dispatchResult.getOutputUrl()
+                    : "/uploads/media/audio_" + jobUuid + ".mp3";
+            completeJob(savedJob, user, project, "VOICE", outputUrl, request.getText());
             return mapToJobResponse(savedJob);
-        }
+        });
+    }
 
-        String outputUrl = (dispatchResult.getOutputUrl() != null && !dispatchResult.getOutputUrl().isBlank())
-                ? dispatchResult.getOutputUrl()
-                : "/uploads/media/audio_" + jobUuid + ".mp3";
-        completeJob(savedJob, user, project, "VOICE", outputUrl, request.getText());
-        return mapToJobResponse(savedJob);
+    private UpstreamExecutionResult dispatchSafely(PreparedJob prepared, String capabilityCode, User user) {
+        try {
+            return aiGatewayService.dispatchWithFallback(
+                    prepared.modelId(), capabilityCode, prepared.dispatchParams());
+        } catch (RuntimeException ex) {
+            inTx(() -> {
+                AiJob failed = aiJobRepository.findById(prepared.jobId()).orElse(null);
+                if (failed != null && !"COMPLETED".equals(failed.getStatus())) {
+                    failed.setStatus("FAILED");
+                    failed.setErrorMessage(ex.getMessage());
+                    aiJobRepository.save(failed);
+                }
+                if (prepared.cost() != null && prepared.cost().signum() > 0) {
+                    walletService.refundCredits(user, prepared.cost(), prepared.jobUuid());
+                }
+                return null;
+            });
+            throw ex;
+        }
     }
 
     private AiJobResponse handleDispatchFailure(
@@ -515,7 +569,8 @@ public class AiJobServiceImpl implements AiJobService {
             String duration,
             String resolution,
             String aspectRatio,
-            List<String> referenceImages
+            List<String> referenceImages,
+            String drivingVideoUrl
     ) {
         Map<String, Object> params = new HashMap<>();
         String safeMode = mode != null && !mode.isBlank() ? mode : "t2i";
@@ -524,6 +579,7 @@ public class AiJobServiceImpl implements AiJobService {
         String safeDuration = duration != null ? duration : "";
         List<String> safeRefs = referenceImages != null ? referenceImages : Collections.emptyList();
         String firstRef = !safeRefs.isEmpty() ? safeRefs.get(0) : "";
+        String safeDrivingVideo = drivingVideoUrl != null ? drivingVideoUrl.trim() : "";
 
         params.put("model", modelId);
         params.put("MODEL", modelId);
@@ -541,6 +597,12 @@ public class AiJobServiceImpl implements AiJobService {
         params.put("REFERENCE_IMAGES", safeRefs);
         params.put("referenceImageUrl", firstRef);
         params.put("REFERENCE_IMAGE_URL", firstRef);
+        params.put("drivingVideoUrl", safeDrivingVideo);
+        params.put("DRIVING_VIDEO_URL", safeDrivingVideo);
+        params.put("videoUrl", safeDrivingVideo);
+        params.put("VIDEO_URL", safeDrivingVideo);
+        params.put("motionVideoUrl", safeDrivingVideo);
+        params.put("MOTION_VIDEO_URL", safeDrivingVideo);
         return params;
     }
 
