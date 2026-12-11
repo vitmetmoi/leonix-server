@@ -25,7 +25,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     List<Payment> findAllByOrderByCreatedAtDesc(Pageable pageable);
 
     @EntityGraph(attributePaths = {"user", "wallet"})
-    @Query("SELECT p FROM Payment p WHERE (:status IS NULL OR UPPER(p.status) = UPPER(:status)) ORDER BY p.createdAt DESC")
+    @Query("SELECT p FROM Payment p WHERE UPPER(p.status) = :status ORDER BY p.createdAt DESC")
     List<Payment> findAdminPaymentsByStatus(@Param("status") String status, Pageable pageable);
 
     @Modifying(flushAutomatically = true)

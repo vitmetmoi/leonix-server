@@ -450,7 +450,10 @@ public class AdminServiceImpl implements AdminService {
                 ? status.trim().toUpperCase(Locale.ROOT)
                 : null;
         int safeSize = Math.max(1, Math.min(200, size));
-        List<Payment> rows = paymentRepository.findAdminPaymentsByStatus(cleanStatus, PageRequest.of(Math.max(0, page), safeSize));
+        PageRequest pageRequest = PageRequest.of(Math.max(0, page), safeSize);
+        List<Payment> rows = cleanStatus == null
+                ? paymentRepository.findAllByOrderByCreatedAtDesc(pageRequest)
+                : paymentRepository.findAdminPaymentsByStatus(cleanStatus, pageRequest);
         String q = (query != null && !query.isBlank()) ? query.trim().toLowerCase(Locale.ROOT) : null;
         return rows.stream()
                 .map(this::mapToAdminPayment)
