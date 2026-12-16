@@ -8,8 +8,8 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
- * Listens for completed AI video jobs after DB commit and automatically mixes
- * the storyboard's selected Free To Use background music into the video via FFmpeg.
+ * Listens for completed AI video/image jobs after DB commit and automatically mixes
+ * background music or syncs generated storyboard stills.
  */
 @Component
 @RequiredArgsConstructor
@@ -20,13 +20,17 @@ public class SalesStoryboardAudioListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onAiJobCompleted(AiJobCompletedEvent event) {
-        if (event == null || !"VIDEO".equalsIgnoreCase(event.serviceType())) {
+        if (event == null || event.serviceType() == null) {
             return;
         }
         try {
-            salesService.handleCompletedVideoJob(event.jobUuid());
+            if ("VIDEO".equalsIgnoreCase(event.serviceType())) {
+                salesService.handleCompletedVideoJob(event.jobUuid());
+            } else if ("IMAGE".equalsIgnoreCase(event.serviceType())) {
+                salesService.handleCompletedImageJob(event.jobUuid());
+            }
         } catch (Exception ex) {
-            log.warn("Auto BGM mixing failed for completed job {}: {}", event.jobUuid(), ex.getMessage());
+            log.warn("Auto post-processing failed for completed job {}: {}", event.jobUuid(), ex.getMessage());
         }
     }
 }

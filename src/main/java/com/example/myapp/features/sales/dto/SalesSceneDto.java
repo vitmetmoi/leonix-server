@@ -31,4 +31,15 @@ public class SalesSceneDto {
     private String musicMixError;
     private String errorMessage;
     private BigDecimal costCredits;
+
+    // 6-step Pipeline extensions (Step 2 Duyệt cảnh, Step 3 Storyboard, Step 5 QA)
+    private Boolean approved;
+    private String stillPrompt;
+    private String stillJobUuid;
+    private String stillImageUrl;
+    private String stillStatus;
+    private Boolean stillApproved;
+    private String qaStatus;
+    private String lastFrameUrl;
+    private String ttsAudioUrl;
 }

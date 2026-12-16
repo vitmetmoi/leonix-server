@@ -2198,4 +2198,275 @@ public class FfmpegMediaService {
             deleteQuietly(concatListTmp);
         }
     }
+
+    public record SalesPostSpec(
+            String ttsAudioUrl,
+            String srtContent,
+            boolean burnSubtitles,
+            String logoUrl,
+            String logoPosition,
+            int logoWidthPct,
+            String targetAspectRatio,
+            String outputStem
+    ) {}
+
+    /**
+     * Extracts the last frame of a completed video clip as a PNG under uploads/media/
+     * for sequential frame-chaining in Step 5 QA -> next scene render.
+     */
+    public MixOutcome extractLastFrame(String videoUrl, String outputStem) {
+        if (!ffmpegEnabled || !isAvailable()) {
+            return MixOutcome.fail("FFmpeg chưa sẵn sàng trên máy chủ");
+        }
+        if (videoUrl == null || videoUrl.isBlank()) {
+            return MixOutcome.fail("Thiếu URL video nguồn");
+        }
+        try {
+            Path videoPath = resolveOrCacheInputMedia(videoUrl);
+            if (videoPath == null || !Files.isRegularFile(videoPath)) {
+                return MixOutcome.fail("Không tìm thấy file video nguồn");
+            }
+            Path mediaDir = getUploadRoot().resolve("media").normalize();
+            Files.createDirectories(mediaDir);
+            String safeStem = sanitizeStem(outputStem, "lastframe");
+            String rand = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+            String outName = "lastframe_" + safeStem + "_" + rand + ".png";
+            Path outPath = mediaDir.resolve(outName);
+            Path tmpPath = mediaDir.resolve(".tmp_" + outName);
+
+            try {
+                List<String> cmd = List.of(
+                        resolveFfmpegBinary(),
+                        "-y",
+                        "-hide_banner",
+                        "-loglevel", "error",
+                        "-sseof", "-0.15",
+                        "-i", videoPath.toAbsolutePath().toString(),
+                        "-update", "1",
+                        "-frames:v", "1",
+                        tmpPath.toAbsolutePath().toString()
+                );
+                CommandResult res = commandRunner.run(cmd, Math.max(30L, timeoutSeconds));
+                if (res.exitCode() != 0 || !Files.isRegularFile(tmpPath) || Files.size(tmpPath) < 256) {
+                    return MixOutcome.fail("Không trích xuất được frame cuối: " + truncate(res.output(), 200));
+                }
+                Files.move(tmpPath, outPath, StandardCopyOption.REPLACE_EXISTING);
+                return MixOutcome.ok(toPublicUploadUrl(outPath));
+            } finally {
+                deleteQuietly(tmpPath);
+            }
+        } catch (Exception ex) {
+            log.warn("Failed to extract last frame for {}: {}", videoUrl, ex.getMessage());
+            return MixOutcome.fail("Lỗi trích xuất frame cuối: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * Applies optional TTS narration audio, PNG logo overlay, SRT subtitle burn-in,
+     * and target aspect ratio normalization onto an exported sales MP4.
+     */
+    public MixOutcome applySalesPostProcess(String baseVideoUrl, SalesPostSpec spec) {
+        if (spec == null || baseVideoUrl == null || baseVideoUrl.isBlank()) {
+            return MixOutcome.ok(baseVideoUrl);
+        }
+        boolean hasTts = spec.ttsAudioUrl() != null && !spec.ttsAudioUrl().isBlank();
+        boolean hasSrt = spec.burnSubtitles() && spec.srtContent() != null && !spec.srtContent().isBlank();
+        boolean hasLogo = spec.logoUrl() != null && !spec.logoUrl().isBlank();
+        boolean hasAspect = spec.targetAspectRatio() != null && !spec.targetAspectRatio().isBlank();
+
+        if (!hasTts && !hasSrt && !hasLogo && !hasAspect) {
+            return MixOutcome.ok(baseVideoUrl);
+        }
+        if (!ffmpegEnabled || !isAvailable()) {
+            return MixOutcome.fail("FFmpeg chưa sẵn sàng trên máy chủ");
+        }
+
+        Path mediaDir = getUploadRoot().resolve("media").normalize();
+        Path tmpOut = null;
+        Path tmpSrt = null;
+        try {
+            Files.createDirectories(mediaDir);
+            Path videoPath = resolveOrCacheInputMedia(baseVideoUrl);
+            if (videoPath == null || !Files.isRegularFile(videoPath)) {
+                return MixOutcome.fail("Không tìm thấy video nguồn để hậu kỳ");
+            }
+            VideoStreamInfo info = inspectVideo(videoPath);
+
+            Path ttsPath = hasTts ? resolveOrCacheInputMedia(spec.ttsAudioUrl()) : null;
+            Path logoPath = hasLogo ? resolveOrCacheInputMedia(spec.logoUrl()) : null;
+
+            boolean needAspectReencode = false;
+            int outW = info.width() > 0 ? ensureEven(info.width()) : 720;
+            int outH = info.height() > 0 ? ensureEven(info.height()) : 1280;
+            if (hasAspect) {
+                String ar = spec.targetAspectRatio().trim();
+                int wantW = switch (ar) {
+                    case "16:9" -> 1280;
+                    case "1:1" -> 720;
+                    default -> 720;
+                };
+                int wantH = switch (ar) {
+                    case "16:9" -> 720;
+                    case "1:1" -> 720;
+                    default -> 1280;
+                };
+                if (Math.abs((double) outW / Math.max(1, outH) - (double) wantW / wantH) > 0.06) {
+                    outW = wantW;
+                    outH = wantH;
+                    needAspectReencode = true;
+                }
+            }
+
+            boolean actualLogo = logoPath != null && Files.isRegularFile(logoPath);
+            boolean actualTts = ttsPath != null && Files.isRegularFile(ttsPath);
+            if (!actualTts && !hasSrt && !actualLogo && !needAspectReencode) {
+                return MixOutcome.ok(baseVideoUrl);
+            }
+
+            String safeStem = sanitizeStem(spec.outputStem(), "sales_post");
+            String rand = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+            String outName = "post_" + safeStem + "_" + rand + ".mp4";
+            Path outPath = mediaDir.resolve(outName);
+            tmpOut = mediaDir.resolve(".tmp_" + outName);
+
+            List<String> cmd = new ArrayList<>();
+            cmd.add(resolveFfmpegBinary());
+            cmd.add("-y");
+            cmd.add("-hide_banner");
+            cmd.add("-loglevel");
+            cmd.add("error");
+            cmd.add("-i");
+            cmd.add(videoPath.toAbsolutePath().toString());
+
+            int nextIdx = 1;
+            int logoIdx = -1;
+            int ttsIdx = -1;
+            if (actualLogo) {
+                cmd.add("-i");
+                cmd.add(logoPath.toAbsolutePath().toString());
+                logoIdx = nextIdx++;
+            }
+            if (actualTts) {
+                cmd.add("-i");
+                cmd.add(ttsPath.toAbsolutePath().toString());
+                ttsIdx = nextIdx++;
+            }
+
+            boolean modifyVideo = needAspectReencode || actualLogo || hasSrt;
+            StringBuilder filter = new StringBuilder();
+            String vLabel = "0:v:0";
+
+            if (modifyVideo) {
+                filter.append("[0:v:0]");
+                if (needAspectReencode) {
+                    filter.append(String.format(
+                            Locale.US,
+                            "scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,setsar=1,",
+                            outW, outH, outW, outH
+                    ));
+                }
+                filter.append("format=yuv420p[vbase]");
+                vLabel = "[vbase]";
+
+                if (actualLogo) {
+                    int widthPct = Math.max(8, Math.min(40, spec.logoWidthPct() > 0 ? spec.logoWidthPct() : 16));
+                    int logoPx = Math.max(48, Math.round(outW * (widthPct / 100.0f)));
+                    String pos = spec.logoPosition() != null ? spec.logoPosition().trim().toLowerCase(Locale.ROOT) : "bottom-right";
+                    String overlayXY = switch (pos) {
+                        case "top-left" -> "x=24:y=24";
+                        case "top-right" -> "x=W-w-24:y=24";
+                        case "bottom-left" -> "x=24:y=H-h-24";
+                        case "center" -> "x=(W-w)/2:y=(H-h)/2";
+                        default -> "x=W-w-24:y=H-h-24";
+                    };
+                    filter.append(String.format(Locale.US, ";[%d:v]scale=%d:-1[logo_scaled];%s[logo_scaled]overlay=%s[vlogo]",
+                            logoIdx, logoPx, vLabel, overlayXY));
+                    vLabel = "[vlogo]";
+                }
+
+                if (hasSrt) {
+                    tmpSrt = mediaDir.resolve(".tmp_sales_sub_" + rand + ".srt");
+                    Files.writeString(tmpSrt, spec.srtContent(), StandardCharsets.UTF_8);
+                    String srtPathEscaped = tmpSrt.toAbsolutePath().normalize().toString()
+                            .replace("\\", "/")
+                            .replace(":", "\\:")
+                            .replace("'", "\\'");
+                    filter.append(";").append(vLabel)
+                            .append("subtitles='").append(srtPathEscaped)
+                            .append("':force_style='FontName=Arial,FontSize=14,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Alignment=2,MarginV=48'[vsub]");
+                    vLabel = "[vsub]";
+                }
+            }
+
+            String aLabel = null;
+            if (actualTts) {
+                if (filter.length() > 0) filter.append(";");
+                if (info.hasAudio()) {
+                    filter.append(String.format(
+                            Locale.US,
+                            "[0:a]volume=0.35[aorig];[%d:a]volume=1.15[atts];[aorig][atts]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]",
+                            ttsIdx
+                    ));
+                } else {
+                    filter.append(String.format(Locale.US, "[%d:a]volume=1.10[aout]", ttsIdx));
+                }
+                aLabel = "[aout]";
+            }
+
+            if (filter.length() > 0) {
+                cmd.add("-filter_complex");
+                cmd.add(filter.toString());
+            }
+
+            cmd.add("-map");
+            cmd.add(vLabel);
+            if (aLabel != null) {
+                cmd.add("-map");
+                cmd.add(aLabel);
+            } else if (info.hasAudio()) {
+                cmd.add("-map");
+                cmd.add("0:a:0");
+            }
+
+            if (modifyVideo) {
+                cmd.add("-c:v");
+                cmd.add("libx264");
+                cmd.add("-preset");
+                cmd.add("veryfast");
+                cmd.add("-crf");
+                cmd.add("20");
+            } else {
+                cmd.add("-c:v");
+                cmd.add("copy");
+            }
+
+            if (aLabel != null) {
+                cmd.add("-c:a");
+                cmd.add("aac");
+                cmd.add("-b:a");
+                cmd.add("192k");
+            } else if (info.hasAudio()) {
+                cmd.add("-c:a");
+                cmd.add("copy");
+            }
+
+            cmd.add("-movflags");
+            cmd.add("+faststart");
+            cmd.add("-shortest");
+            cmd.add(tmpOut.toAbsolutePath().toString());
+
+            CommandResult res = commandRunner.run(cmd, Math.max(120L, timeoutSeconds));
+            if (res.exitCode() != 0 || !Files.isRegularFile(tmpOut) || Files.size(tmpOut) < 1024) {
+                return MixOutcome.fail("Hậu kỳ MP4 thất bại: " + truncate(res.output(), 240));
+            }
+            Files.move(tmpOut, outPath, StandardCopyOption.REPLACE_EXISTING);
+            return MixOutcome.ok(toPublicUploadUrl(outPath));
+        } catch (Exception ex) {
+            log.warn("Failed sales post-process for {}: {}", baseVideoUrl, ex.getMessage());
+            return MixOutcome.fail("Lỗi hậu kỳ MP4: " + ex.getMessage());
+        } finally {
+            deleteQuietly(tmpOut);
+            deleteQuietly(tmpSrt);
+        }
+    }
 }

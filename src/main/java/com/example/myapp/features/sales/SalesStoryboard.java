@@ -121,6 +121,19 @@ public class SalesStoryboard {
     @Column(nullable = false, length = 30)
     private String status = "DRAFT";
 
+    @Builder.Default
+    @Column(name = "current_step", nullable = false, length = 32)
+    private String currentStep = "concept";
+
+    @Column(name = "selected_concept_id", length = 64)
+    private String selectedConceptId;
+
+    @Column(name = "concepts_json", columnDefinition = "TEXT")
+    private String conceptsJson;
+
+    @Column(name = "tvc_settings_json", columnDefinition = "TEXT")
+    private String tvcSettingsJson;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

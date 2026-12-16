@@ -10,6 +10,7 @@ import com.example.myapp.features.generator.AiJobRepository;
 import com.example.myapp.features.generator.AiJobService;
 import com.example.myapp.features.generator.FfmpegMediaService;
 import com.example.myapp.features.generator.dto.AiJobResponse;
+import com.example.myapp.features.generator.dto.CreateImageJobRequest;
 import com.example.myapp.features.generator.dto.CreateVideoJobRequest;
 import com.example.myapp.features.generator.dto.CreateVoiceJobRequest;
 import com.example.myapp.features.sales.dto.*;
@@ -47,8 +48,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Orchestrates Video Bán Hàng AI drafts, product analysis, Gateway LLM storyboard synthesis,
- * scene editing, and video/voice render dispatch.
+ * Orchestrates Video Bán Hàng AI drafts, product analysis, 3-concept synthesis,
+ * 6-step production pipeline (Concept -> Duyệt cảnh -> Storyboard -> Render -> QA -> Xong),
+ * TVC consistency, TTS/BGM mixing, and final MP4 export.
  */
 @Service
 @RequiredArgsConstructor
@@ -70,6 +72,8 @@ public class SalesServiceImpl implements SalesService {
     private final Set<String> inFlightMixKeys = ConcurrentHashMap.newKeySet();
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final Set<String> VALID_STEPS = Set.of("concept", "scenes", "storyboard", "render", "qa", "done");
+
     private static final Pattern OG_TITLE_PATTERN = Pattern.compile(
             "<meta[^>]+property=[\"']og:title[\"'][^>]+content=[\"']([^\"']+)[\"']",
             Pattern.CASE_INSENSITIVE
@@ -189,13 +193,7 @@ public class SalesServiceImpl implements SalesService {
         int sceneCount = request.getSceneCount() != null ? Math.max(1, Math.min(4, request.getSceneCount())) : 1;
         int targetSeconds = parseSeconds(request.getDuration(), 10);
 
-        List<String> combinedRefs = new ArrayList<>();
-        combinedRefs.addAll(productImages);
-        for (String ctx : contextImages) {
-            if (combinedRefs.size() < 6 && !combinedRefs.contains(ctx)) {
-                combinedRefs.add(ctx);
-            }
-        }
+        List<String> combinedRefs = combineRefs(productImages, contextImages);
 
         String preferredMode = resolvePreferredMode(model, !combinedRefs.isEmpty());
         BigDecimal perScenePrice = aiGatewayService.calculatePrice(
@@ -211,7 +209,17 @@ public class SalesServiceImpl implements SalesService {
                 ? projectRepository.findByIdAndUserId(request.getProjectId(), user.getId()).orElse(null)
                 : null;
 
-        StoryboardSynthesisResult synthesis = synthesizeScenes(request, sceneCount, targetSeconds, combinedRefs);
+        SalesTvcSettingsDto tvcSettings = SalesPromptCatalog.defaultTvcSettings(request);
+        StoryboardSynthesisResult synthesis = synthesizeScenes(request, sceneCount, targetSeconds, combinedRefs, tvcSettings);
+        List<SalesConceptDto> concepts = SalesPromptCatalog.buildConceptVariants(
+                request, synthesis.scenes(), tvcSettings, targetSeconds, combinedRefs
+        );
+        SalesConceptDto defaultConcept = concepts.get(0);
+        List<SalesSceneDto> initialScenes = defaultConcept.getScenes() != null
+                ? defaultConcept.getScenes()
+                : synthesis.scenes();
+        tvcSettings.setTtsScript(joinVoiceoverScript(initialScenes));
+
         String templateTitle = SalesPromptCatalog.resolveTemplateTitle(request.getTemplateId());
 
         SalesStoryboard entity = SalesStoryboard.builder()
@@ -241,14 +249,23 @@ public class SalesServiceImpl implements SalesService {
                 .hookHeadline(truncate(synthesis.hookHeadline(), 290))
                 .generatedBy(synthesis.generatedBy())
                 .aiNote(synthesis.aiNote())
-                .scenesJson(writeJson(synthesis.scenes(), "[]"))
+                .scenesJson(writeJson(initialScenes, "[]"))
                 .estimatedCost(estimatedTotal)
                 .status("DRAFT")
+                .currentStep(Boolean.TRUE.equals(request.getRenderImmediately()) ? "render" : "concept")
+                .selectedConceptId(defaultConcept.getId())
+                .conceptsJson(writeJson(concepts, "[]"))
+                .tvcSettingsJson(writeJson(tvcSettings, "{}"))
                 .build();
 
         SalesStoryboard saved = storyboardRepository.save(entity);
 
         if (Boolean.TRUE.equals(request.getRenderImmediately())) {
+            for (SalesSceneDto sc : initialScenes) {
+                sc.setApproved(true);
+            }
+            saved.setScenesJson(writeJson(initialScenes, "[]"));
+            storyboardRepository.save(saved);
             return renderStoryboard(user, saved.getStoryboardUuid(), new RenderSalesStoryboardRequest());
         }
 
@@ -257,9 +274,204 @@ public class SalesServiceImpl implements SalesService {
 
     @Override
     @Transactional
+    public SalesStoryboardResponse selectConcept(User user, String storyboardUuid, SelectSalesConceptRequest request) {
+        SalesStoryboard entity = findOwnedStoryboard(user, storyboardUuid);
+        List<SalesConceptDto> concepts = ensureConcepts(entity);
+        SalesConceptDto chosen = concepts.stream()
+                .filter(c -> c.getId().equalsIgnoreCase(request.getConceptId().trim()))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy concept: " + request.getConceptId()));
+
+        List<SalesSceneDto> existingScenes = readScenes(entity.getScenesJson());
+        List<SalesSceneDto> conceptScenes = chosen.getScenes() != null ? chosen.getScenes() : Collections.emptyList();
+
+        List<SalesSceneDto> mergedScenes = new ArrayList<>();
+        for (int i = 0; i < Math.max(existingScenes.size(), conceptScenes.size()); i++) {
+            SalesSceneDto existing = i < existingScenes.size() ? existingScenes.get(i) : null;
+            SalesSceneDto templateScene = i < conceptScenes.size() ? conceptScenes.get(i) : null;
+
+            if (existing != null && ("COMPLETED".equalsIgnoreCase(existing.getStatus())
+                    || "PROCESSING".equalsIgnoreCase(existing.getStatus())
+                    || "QUEUED".equalsIgnoreCase(existing.getStatus()))) {
+                mergedScenes.add(existing);
+            } else if (templateScene != null) {
+                SalesSceneDto copy = copyScene(templateScene);
+                if (existing != null) {
+                    copy.setStillImageUrl(existing.getStillImageUrl());
+                    copy.setStillJobUuid(existing.getStillJobUuid());
+                    copy.setStillStatus(existing.getStillStatus());
+                    copy.setStillApproved(existing.getStillApproved());
+                }
+                mergedScenes.add(copy);
+            } else if (existing != null) {
+                mergedScenes.add(existing);
+            }
+        }
+
+        SalesTvcSettingsDto tvc = readTvcSettings(entity);
+        tvc.setTtsScript(joinVoiceoverScript(mergedScenes));
+
+        entity.setSelectedConceptId(chosen.getId());
+        entity.setCurrentStep("scenes");
+        entity.setScenesJson(writeJson(mergedScenes, "[]"));
+        entity.setTvcSettingsJson(writeJson(tvc, "{}"));
+        SalesStoryboard saved = storyboardRepository.save(entity);
+        return mapToResponse(saved, fetchAvailableBalance(user), fetchJobsMap(user, mergedScenes));
+    }
+
+    @Override
+    @Transactional
+    public SalesStoryboardResponse regenerateScript(User user, String storyboardUuid) {
+        SalesStoryboard entity = findOwnedStoryboard(user, storyboardUuid);
+        CreateSalesStoryboardRequest req = toCreationRequest(entity);
+        int sceneCount = entity.getSceneCount() != null ? Math.max(1, Math.min(4, entity.getSceneCount())) : 1;
+        int targetSeconds = parseSeconds(entity.getDuration(), 10);
+        List<String> combinedRefs = combineRefs(
+                readStringList(entity.getProductImagesJson()),
+                readStringList(entity.getContextImagesJson())
+        );
+
+        SalesTvcSettingsDto tvc = readTvcSettings(entity);
+        StoryboardSynthesisResult synthesis = synthesizeScenes(req, sceneCount, targetSeconds, combinedRefs, tvc);
+        List<SalesConceptDto> concepts = SalesPromptCatalog.buildConceptVariants(
+                req, synthesis.scenes(), tvc, targetSeconds, combinedRefs
+        );
+
+        String selectedId = firstNonBlank(entity.getSelectedConceptId(), "concept-primary");
+        SalesConceptDto activeConcept = concepts.stream()
+                .filter(c -> c.getId().equalsIgnoreCase(selectedId))
+                .findFirst()
+                .orElse(concepts.get(0));
+
+        List<SalesSceneDto> existing = readScenes(entity.getScenesJson());
+        List<SalesSceneDto> nextScenes = new ArrayList<>();
+        List<SalesSceneDto> source = activeConcept.getScenes() != null ? activeConcept.getScenes() : synthesis.scenes();
+        for (int i = 0; i < source.size(); i++) {
+            SalesSceneDto cur = i < existing.size() ? existing.get(i) : null;
+            if (cur != null && ("COMPLETED".equalsIgnoreCase(cur.getStatus())
+                    || "PROCESSING".equalsIgnoreCase(cur.getStatus())
+                    || "QUEUED".equalsIgnoreCase(cur.getStatus()))) {
+                nextScenes.add(cur);
+            } else {
+                nextScenes.add(copyScene(source.get(i)));
+            }
+        }
+
+        tvc.setTtsScript(joinVoiceoverScript(nextScenes));
+        entity.setHookHeadline(truncate(synthesis.hookHeadline(), 290));
+        entity.setGeneratedBy(synthesis.generatedBy());
+        entity.setAiNote(synthesis.aiNote());
+        entity.setConceptsJson(writeJson(concepts, "[]"));
+        entity.setSelectedConceptId(activeConcept.getId());
+        entity.setScenesJson(writeJson(nextScenes, "[]"));
+        entity.setTvcSettingsJson(writeJson(tvc, "{}"));
+        if (!"concept".equalsIgnoreCase(entity.getCurrentStep())) {
+            entity.setCurrentStep("scenes");
+        }
+        SalesStoryboard saved = storyboardRepository.save(entity);
+        return mapToResponse(saved, fetchAvailableBalance(user), fetchJobsMap(user, nextScenes));
+    }
+
+    @Override
+    @Transactional
+    public SalesStoryboardResponse updateStep(User user, String storyboardUuid, UpdateSalesStepRequest request) {
+        SalesStoryboard entity = findOwnedStoryboard(user, storyboardUuid);
+        String step = request.getStep() != null ? request.getStep().trim().toLowerCase(Locale.ROOT) : "concept";
+        if (!VALID_STEPS.contains(step)) {
+            throw new IllegalArgumentException("Bước không hợp lệ: " + request.getStep());
+        }
+        entity.setCurrentStep(step);
+        SalesStoryboard saved = storyboardRepository.save(entity);
+        List<SalesSceneDto> scenes = readScenes(saved.getScenesJson());
+        return mapToResponse(saved, fetchAvailableBalance(user), fetchJobsMap(user, scenes));
+    }
+
+    @Override
+    @Transactional
+    public SalesStoryboardResponse updateTvcSettings(User user, String storyboardUuid, SalesTvcSettingsDto incoming) {
+        SalesStoryboard entity = findOwnedStoryboard(user, storyboardUuid);
+        SalesTvcSettingsDto current = readTvcSettings(entity);
+        if (incoming != null) {
+            if (incoming.getKeepCharacterConsistent() != null) current.setKeepCharacterConsistent(incoming.getKeepCharacterConsistent());
+            if (incoming.getCharacterDesc() != null) current.setCharacterDesc(incoming.getCharacterDesc());
+            if (incoming.getWorldDesc() != null) current.setWorldDesc(incoming.getWorldDesc());
+            if (incoming.getProductAnchor() != null) current.setProductAnchor(incoming.getProductAnchor());
+            if (incoming.getLogoMode() != null) current.setLogoMode(incoming.getLogoMode());
+            if (incoming.getLogoUrl() != null) current.setLogoUrl(trimToNull(incoming.getLogoUrl()));
+            if (incoming.getLogoPosition() != null) current.setLogoPosition(incoming.getLogoPosition());
+            if (incoming.getLogoWidthPct() != null) current.setLogoWidthPct(Math.max(8, Math.min(40, incoming.getLogoWidthPct())));
+            if (incoming.getHeroImageUrl() != null) current.setHeroImageUrl(trimToNull(incoming.getHeroImageUrl()));
+            if (incoming.getRefPackFrontUrl() != null) current.setRefPackFrontUrl(trimToNull(incoming.getRefPackFrontUrl()));
+            if (incoming.getRefPackThreeQuarterUrl() != null) current.setRefPackThreeQuarterUrl(trimToNull(incoming.getRefPackThreeQuarterUrl()));
+            if (incoming.getRefPackSideUrl() != null) current.setRefPackSideUrl(trimToNull(incoming.getRefPackSideUrl()));
+            if (incoming.getVoiceBrief() != null) current.setVoiceBrief(incoming.getVoiceBrief());
+            if (incoming.getMusicBrief() != null) current.setMusicBrief(incoming.getMusicBrief());
+            if (incoming.getVoiceId() != null && !incoming.getVoiceId().isBlank()) {
+                entity.setVoiceId(truncate(incoming.getVoiceId().trim(), 64));
+                current.setVoiceId(entity.getVoiceId());
+            }
+            if (incoming.getTtsEnabled() != null) current.setTtsEnabled(incoming.getTtsEnabled());
+            if (incoming.getTtsProvider() != null) current.setTtsProvider(incoming.getTtsProvider());
+            if (incoming.getTtsModelId() != null) current.setTtsModelId(incoming.getTtsModelId());
+            if (incoming.getTtsVoiceId() != null) current.setTtsVoiceId(incoming.getTtsVoiceId());
+            if (incoming.getTtsLanguageCode() != null) current.setTtsLanguageCode(incoming.getTtsLanguageCode());
+            if (incoming.getTtsSpeed() != null) current.setTtsSpeed(incoming.getTtsSpeed());
+            if (incoming.getTtsPitch() != null) current.setTtsPitch(incoming.getTtsPitch());
+            if (incoming.getTtsEmotion() != null) current.setTtsEmotion(incoming.getTtsEmotion());
+            if (incoming.getTtsScript() != null) current.setTtsScript(incoming.getTtsScript());
+            if (incoming.getTtsAudioUrl() != null) current.setTtsAudioUrl(trimToNull(incoming.getTtsAudioUrl()));
+            if (incoming.getTtsSrtContent() != null) current.setTtsSrtContent(incoming.getTtsSrtContent());
+            if (incoming.getCtaText() != null) current.setCtaText(incoming.getCtaText());
+            if (incoming.getExportAspectRatio() != null) {
+                current.setExportAspectRatio(incoming.getExportAspectRatio());
+                entity.setAspectRatio(truncate(trimToNull(incoming.getExportAspectRatio()), 20));
+            }
+            if (incoming.getSuperText() != null) current.setSuperText(incoming.getSuperText());
+            if (incoming.getAllowTextOnVideo() != null) current.setAllowTextOnVideo(incoming.getAllowTextOnVideo());
+            if (incoming.getSequentialFrameChain() != null) current.setSequentialFrameChain(incoming.getSequentialFrameChain());
+            if (incoming.getBurnSubtitles() != null) current.setBurnSubtitles(incoming.getBurnSubtitles());
+            if (incoming.getImageModelId() != null) current.setImageModelId(trimToNull(incoming.getImageModelId()));
+        }
+
+        // Rebuild concept variants and refresh unrendered scene prompts so locks immediately propagate
+        CreateSalesStoryboardRequest req = toCreationRequest(entity);
+        int targetSeconds = parseSeconds(entity.getDuration(), 10);
+        List<String> combinedRefs = combineRefs(
+                readStringList(entity.getProductImagesJson()),
+                readStringList(entity.getContextImagesJson())
+        );
+        List<SalesSceneDto> existingScenes = readScenes(entity.getScenesJson());
+        List<SalesConceptDto> refreshedConcepts = SalesPromptCatalog.buildConceptVariants(
+                req, existingScenes, current, targetSeconds, combinedRefs
+        );
+        String activeId = firstNonBlank(entity.getSelectedConceptId(), "concept-primary");
+        SalesConceptDto activeConcept = refreshedConcepts.stream()
+                .filter(c -> c.getId().equalsIgnoreCase(activeId))
+                .findFirst()
+                .orElse(refreshedConcepts.get(0));
+
+        List<SalesSceneDto> conceptScenes = activeConcept.getScenes() != null ? activeConcept.getScenes() : Collections.emptyList();
+        for (int i = 0; i < existingScenes.size() && i < conceptScenes.size(); i++) {
+            SalesSceneDto sc = existingScenes.get(i);
+            if ("DRAFT".equalsIgnoreCase(sc.getStatus())) {
+                sc.setVisualPrompt(conceptScenes.get(i).getVisualPrompt());
+                if (sc.getStillStatus() == null || "NONE".equalsIgnoreCase(sc.getStillStatus())) {
+                    sc.setStillPrompt(conceptScenes.get(i).getStillPrompt());
+                }
+            }
+        }
+
+        entity.setConceptsJson(writeJson(refreshedConcepts, "[]"));
+        entity.setScenesJson(writeJson(existingScenes, "[]"));
+        entity.setTvcSettingsJson(writeJson(current, "{}"));
+        SalesStoryboard saved = storyboardRepository.save(entity);
+        return mapToResponse(saved, fetchAvailableBalance(user), fetchJobsMap(user, existingScenes));
+    }
+
+    @Override
+    @Transactional
     public SalesStoryboardResponse updateScenes(User user, String storyboardUuid, UpdateSalesScenesRequest request) {
-        SalesStoryboard entity = storyboardRepository.findByStoryboardUuidAndUserId(storyboardUuid, user.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("SalesStoryboard", "storyboardUuid", storyboardUuid));
+        SalesStoryboard entity = findOwnedStoryboard(user, storyboardUuid);
 
         List<SalesSceneDto> existing = readScenes(entity.getScenesJson());
         Map<Integer, SalesSceneDto> byNum = new LinkedHashMap<>();
@@ -271,6 +483,13 @@ public class SalesServiceImpl implements SalesService {
             if (incoming == null || incoming.getSceneNumber() == null) continue;
             SalesSceneDto target = byNum.get(incoming.getSceneNumber());
             if (target == null) continue;
+
+            if (incoming.getStillPrompt() != null && !"COMPLETED".equalsIgnoreCase(target.getStillStatus())) {
+                target.setStillPrompt(incoming.getStillPrompt().trim());
+            }
+            if (incoming.getApproved() != null) {
+                target.setApproved(incoming.getApproved());
+            }
             if ("COMPLETED".equalsIgnoreCase(target.getStatus()) || "PROCESSING".equalsIgnoreCase(target.getStatus())) {
                 continue;
             }
@@ -295,9 +514,231 @@ public class SalesServiceImpl implements SalesService {
 
     @Override
     @Transactional
+    public SalesStoryboardResponse approveScenes(User user, String storyboardUuid, ApproveSalesScenesRequest request) {
+        SalesStoryboard entity = findOwnedStoryboard(user, storyboardUuid);
+        ApproveSalesScenesRequest safeReq = request != null ? request : new ApproveSalesScenesRequest();
+        boolean approved = !Boolean.FALSE.equals(safeReq.getApproved());
+        Set<Integer> filter = (safeReq.getSceneNumbers() != null && !safeReq.getSceneNumbers().isEmpty())
+                ? new HashSet<>(safeReq.getSceneNumbers())
+                : null;
+
+        List<SalesSceneDto> scenes = readScenes(entity.getScenesJson());
+        for (SalesSceneDto sc : scenes) {
+            if (filter == null || filter.contains(sc.getSceneNumber())) {
+                sc.setApproved(approved);
+            }
+        }
+
+        boolean allApproved = !scenes.isEmpty() && scenes.stream().allMatch(s -> Boolean.TRUE.equals(s.getApproved()));
+        if (allApproved && ("concept".equalsIgnoreCase(entity.getCurrentStep()) || "scenes".equalsIgnoreCase(entity.getCurrentStep()))) {
+            entity.setCurrentStep("storyboard");
+        }
+
+        entity.setScenesJson(writeJson(scenes, "[]"));
+        SalesStoryboard saved = storyboardRepository.save(entity);
+        return mapToResponse(saved, fetchAvailableBalance(user), fetchJobsMap(user, scenes));
+    }
+
+    @Override
+    @Transactional
+    public SalesStoryboardResponse generateStills(User user, String storyboardUuid, GenerateSalesStillsRequest request) {
+        SalesStoryboard entity = findOwnedStoryboard(user, storyboardUuid);
+        AiModel imageModel = aiModelRepository.findById(request.getImageModelId().trim())
+                .orElseThrow(() -> new ResourceNotFoundException("AiModel", "id", request.getImageModelId()));
+        if (!Boolean.TRUE.equals(imageModel.getIsActive())) {
+            throw new IllegalArgumentException("Model ảnh '" + imageModel.getName() + "' hiện đang tắt.");
+        }
+        if (Boolean.TRUE.equals(imageModel.getIsMaintenance())) {
+            throw new IllegalArgumentException("Model ảnh '" + imageModel.getName() + "' hiện đang bảo trì.");
+        }
+
+        SalesTvcSettingsDto tvc = readTvcSettings(entity);
+        tvc.setImageModelId(imageModel.getId());
+
+        List<SalesSceneDto> scenes = readScenes(entity.getScenesJson());
+        Set<Integer> filter = (request.getSceneNumbers() != null && !request.getSceneNumbers().isEmpty())
+                ? new HashSet<>(request.getSceneNumbers())
+                : null;
+
+        List<String> baseRefs = buildTvcReferenceList(entity, tvc);
+        Set<String> supportedModes = extractSupportedModes(imageModel);
+        String targetRes = firstNonBlank(request.getResolution(), "1k");
+        String targetAspect = firstNonBlank(request.getAspectRatio(), entity.getAspectRatio(), "9:16");
+
+        boolean anyStarted = false;
+        for (SalesSceneDto sc : scenes) {
+            if (filter != null && !filter.contains(sc.getSceneNumber())) {
+                continue;
+            }
+            if (filter == null && sc.getStillImageUrl() != null && !sc.getStillImageUrl().isBlank() && Boolean.TRUE.equals(sc.getStillApproved())) {
+                continue;
+            }
+
+            List<String> sceneRefs = filterDispatchableRefs(
+                    (sc.getReferenceImages() != null && !sc.getReferenceImages().isEmpty())
+                            ? combineRefs(baseRefs, sc.getReferenceImages())
+                            : baseRefs
+            );
+            String mode = (!sceneRefs.isEmpty() && supportedModes.contains("i2i")) ? "i2i"
+                    : (supportedModes.contains("t2i") ? "t2i" : (supportedModes.isEmpty() ? "t2i" : supportedModes.iterator().next()));
+            String prompt = firstNonBlank(sc.getStillPrompt(), sc.getVisualPrompt(), "Commercial keyframe for " + entity.getProductName());
+
+            try {
+                AiJobResponse job = aiJobService.createImageJob(
+                        user,
+                        CreateImageJobRequest.builder()
+                                .model(imageModel.getId())
+                                .mode(mode)
+                                .prompt(truncate(prompt, 950))
+                                .resolution(targetRes)
+                                .aspectRatio(targetAspect)
+                                .projectId(entity.getProjectId())
+                                .referenceImages(sceneRefs.isEmpty() ? null : sceneRefs)
+                                .build()
+                );
+                sc.setStillJobUuid(job.getJobUuid());
+                sc.setStillStatus(job.getStatus());
+                sc.setStillImageUrl(job.getOutputUrl());
+                sc.setStillApproved(false);
+                if (job.getErrorMessage() != null) {
+                    sc.setErrorMessage(job.getErrorMessage());
+                }
+                anyStarted = true;
+            } catch (Exception ex) {
+                sc.setStillStatus("FAILED");
+                sc.setErrorMessage(ex.getMessage());
+                if (!anyStarted) {
+                    entity.setScenesJson(writeJson(scenes, "[]"));
+                    entity.setTvcSettingsJson(writeJson(tvc, "{}"));
+                    storyboardRepository.save(entity);
+                    throw new IllegalArgumentException(ex.getMessage(), ex);
+                }
+                break;
+            }
+        }
+
+        entity.setCurrentStep("storyboard");
+        entity.setScenesJson(writeJson(scenes, "[]"));
+        entity.setTvcSettingsJson(writeJson(tvc, "{}"));
+        SalesStoryboard saved = storyboardRepository.save(entity);
+        return mapToResponse(saved, fetchAvailableBalance(user), fetchJobsMap(user, scenes));
+    }
+
+    @Override
+    @Transactional
+    public SalesStoryboardResponse approveStills(User user, String storyboardUuid, ApproveSalesStillsRequest request) {
+        SalesStoryboard entity = findOwnedStoryboard(user, storyboardUuid);
+        ApproveSalesStillsRequest safeReq = request != null ? request : new ApproveSalesStillsRequest();
+        boolean approved = !Boolean.FALSE.equals(safeReq.getApproved());
+        Set<Integer> filter = (safeReq.getSceneNumbers() != null && !safeReq.getSceneNumbers().isEmpty())
+                ? new HashSet<>(safeReq.getSceneNumbers())
+                : null;
+
+        List<SalesSceneDto> scenes = readScenes(entity.getScenesJson());
+        for (SalesSceneDto sc : scenes) {
+            if (filter == null || filter.contains(sc.getSceneNumber())) {
+                if (sc.getStillImageUrl() != null && !sc.getStillImageUrl().isBlank()) {
+                    sc.setStillApproved(approved);
+                }
+            }
+        }
+
+        boolean allApproved = !scenes.isEmpty() && scenes.stream()
+                .allMatch(s -> Boolean.TRUE.equals(s.getStillApproved()) && s.getStillImageUrl() != null);
+        if (allApproved) {
+            entity.setCurrentStep("render");
+        }
+
+        entity.setScenesJson(writeJson(scenes, "[]"));
+        SalesStoryboard saved = storyboardRepository.save(entity);
+        return mapToResponse(saved, fetchAvailableBalance(user), fetchJobsMap(user, scenes));
+    }
+
+    @Override
+    @Transactional
+    public SalesStoryboardResponse generateTvcImage(User user, String storyboardUuid, GenerateSalesTvcImageRequest request) {
+        SalesStoryboard entity = findOwnedStoryboard(user, storyboardUuid);
+        AiModel imageModel = aiModelRepository.findById(request.getImageModelId().trim())
+                .orElseThrow(() -> new ResourceNotFoundException("AiModel", "id", request.getImageModelId()));
+
+        SalesTvcSettingsDto tvc = readTvcSettings(entity);
+        tvc.setImageModelId(imageModel.getId());
+
+        String identity = firstNonBlank(tvc.getCharacterDesc(), "East Asian woman, late 20s, long dark hair, dewy skin, soft white blouse");
+        String world = firstNonBlank(tvc.getWorldDesc(), "clean bright commercial studio, soft natural window lighting");
+        List<String> productRefs = filterDispatchableRefs(readStringList(entity.getProductImagesJson()));
+        Set<String> supportedModes = extractSupportedModes(imageModel);
+        String mode = (!productRefs.isEmpty() && supportedModes.contains("i2i")) ? "i2i"
+                : (supportedModes.contains("t2i") ? "t2i" : "t2i");
+        String targetRes = firstNonBlank(request.getResolution(), "1k");
+        String targetAspect = firstNonBlank(request.getAspectRatio(), "1:1");
+
+        if ("ref-pack".equalsIgnoreCase(request.getKind())) {
+            String[] angles = {
+                    "Front-facing studio character reference portrait, looking straight at camera",
+                    "Three-quarter 45-degree character reference portrait, natural relaxed pose",
+                    "Clean side profile character reference portrait, matching exact facial features and wardrobe"
+            };
+            String[] urls = new String[3];
+            for (int i = 0; i < 3; i++) {
+                List<String> refs = new ArrayList<>(productRefs);
+                if (i > 0 && urls[0] != null && !urls[0].isBlank()) {
+                    refs.add(0, urls[0]);
+                }
+                String prompt = angles[i] + ". Subject: " + identity + ". Background: " + world
+                        + ". Consistent wardrobe and facial geometry, photorealistic 4k commercial reference sheet, no text.";
+                AiJobResponse job = aiJobService.createImageJob(
+                        user,
+                        CreateImageJobRequest.builder()
+                                .model(imageModel.getId())
+                                .mode(refs.isEmpty() ? "t2i" : (supportedModes.contains("i2i") ? "i2i" : "t2i"))
+                                .prompt(truncate(prompt, 900))
+                                .resolution(targetRes)
+                                .aspectRatio(targetAspect)
+                                .projectId(entity.getProjectId())
+                                .referenceImages(refs.isEmpty() ? null : refs)
+                                .build()
+                );
+                urls[i] = job.getOutputUrl();
+            }
+            if (urls[0] != null) tvc.setRefPackFrontUrl(urls[0]);
+            if (urls[1] != null) tvc.setRefPackThreeQuarterUrl(urls[1]);
+            if (urls[2] != null) tvc.setRefPackSideUrl(urls[2]);
+            if (tvc.getHeroImageUrl() == null && urls[0] != null) {
+                tvc.setHeroImageUrl(urls[0]);
+            }
+        } else {
+            String prompt = "Commercial hero character reference portrait. Subject: " + identity
+                    + ". Environment: " + world
+                    + ". Crisp facial features, consistent wardrobe, clean commercial photography, zero text.";
+            AiJobResponse job = aiJobService.createImageJob(
+                    user,
+                    CreateImageJobRequest.builder()
+                            .model(imageModel.getId())
+                            .mode(mode)
+                            .prompt(truncate(prompt, 900))
+                            .resolution(targetRes)
+                            .aspectRatio(targetAspect)
+                            .projectId(entity.getProjectId())
+                            .referenceImages(productRefs.isEmpty() ? null : productRefs)
+                            .build()
+            );
+            tvc.setHeroJobUuid(job.getJobUuid());
+            if (job.getOutputUrl() != null) {
+                tvc.setHeroImageUrl(job.getOutputUrl());
+            }
+        }
+
+        entity.setTvcSettingsJson(writeJson(tvc, "{}"));
+        SalesStoryboard saved = storyboardRepository.save(entity);
+        List<SalesSceneDto> scenes = readScenes(saved.getScenesJson());
+        return mapToResponse(saved, fetchAvailableBalance(user), fetchJobsMap(user, scenes));
+    }
+
+    @Override
+    @Transactional
     public SalesStoryboardResponse renderStoryboard(User user, String storyboardUuid, RenderSalesStoryboardRequest request) {
-        SalesStoryboard entity = storyboardRepository.findByStoryboardUuidAndUserId(storyboardUuid, user.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("SalesStoryboard", "storyboardUuid", storyboardUuid));
+        SalesStoryboard entity = findOwnedStoryboard(user, storyboardUuid);
 
         RenderSalesStoryboardRequest safeReq = request != null ? request : new RenderSalesStoryboardRequest();
         String targetModelId = firstNonBlank(safeReq.getModelId(), entity.getVideoModelId());
@@ -320,19 +761,21 @@ public class SalesServiceImpl implements SalesService {
         entity.setResolution(truncate(trimToNull(resolution), 20));
         entity.setDuration(truncate(trimToNull(duration), 20));
         entity.setAspectRatio(truncate(trimToNull(aspectRatio), 20));
+        entity.setCurrentStep("render");
+
+        SalesTvcSettingsDto tvc = readTvcSettings(entity);
+        boolean sequentialChain = Boolean.TRUE.equals(tvc.getSequentialFrameChain());
 
         List<SalesSceneDto> scenes = readScenes(entity.getScenesJson());
         Set<Integer> filterSet = (safeReq.getSceneNumbers() != null && !safeReq.getSceneNumbers().isEmpty())
                 ? new HashSet<>(safeReq.getSceneNumbers())
                 : null;
 
-        List<String> fallbackRefs = combineRefs(
-                readStringList(entity.getProductImagesJson()),
-                readStringList(entity.getContextImagesJson())
-        );
+        List<String> fallbackRefs = buildTvcReferenceList(entity, tvc);
 
         boolean anyStarted = false;
-        for (SalesSceneDto scene : scenes) {
+        for (int idx = 0; idx < scenes.size(); idx++) {
+            SalesSceneDto scene = scenes.get(idx);
             if (filterSet != null && !filterSet.contains(scene.getSceneNumber())) {
                 continue;
             }
@@ -340,9 +783,32 @@ public class SalesServiceImpl implements SalesService {
                 continue;
             }
 
-            List<String> rawRefs = (scene.getReferenceImages() != null && !scene.getReferenceImages().isEmpty())
+            // In sequential frame-chain mode (without explicit scene override), render the next ready shot after previous completes
+            if (filterSet == null && sequentialChain && scenes.size() > 1 && idx > 0) {
+                SalesSceneDto prevScene = scenes.get(idx - 1);
+                if (!"COMPLETED".equalsIgnoreCase(prevScene.getStatus())) {
+                    continue;
+                }
+            }
+
+            List<String> rawRefs = new ArrayList<>();
+            if (sequentialChain && idx > 0) {
+                SalesSceneDto prev = scenes.get(idx - 1);
+                if (prev.getLastFrameUrl() != null && !prev.getLastFrameUrl().isBlank()) {
+                    rawRefs.add(prev.getLastFrameUrl());
+                }
+            }
+            if (Boolean.TRUE.equals(scene.getStillApproved()) && scene.getStillImageUrl() != null && !scene.getStillImageUrl().isBlank()) {
+                rawRefs.add(scene.getStillImageUrl());
+            }
+            List<String> baseSceneRefs = (scene.getReferenceImages() != null && !scene.getReferenceImages().isEmpty())
                     ? scene.getReferenceImages()
                     : fallbackRefs;
+            for (String ref : baseSceneRefs) {
+                if (rawRefs.size() < 6 && !rawRefs.contains(ref)) {
+                    rawRefs.add(ref);
+                }
+            }
             List<String> sceneRefs = filterDispatchableRefs(rawRefs);
 
             String dispatchMode = resolvePreferredMode(model, !sceneRefs.isEmpty());
@@ -363,6 +829,7 @@ public class SalesServiceImpl implements SalesService {
                                 .build()
                 );
 
+                scene.setApproved(true);
                 scene.setVideoJobUuid(job.getJobUuid());
                 scene.setStatus(job.getStatus());
                 scene.setProgress(job.getProgress());
@@ -372,6 +839,7 @@ public class SalesServiceImpl implements SalesService {
                 scene.setMusicMixError(null);
                 scene.setErrorMessage(job.getErrorMessage());
                 scene.setCostCredits(job.getCostCredits());
+                scene.setQaStatus("PENDING");
                 anyStarted = true;
 
                 if (Boolean.TRUE.equals(safeReq.getIncludeVoiceover())
@@ -415,6 +883,64 @@ public class SalesServiceImpl implements SalesService {
 
     @Override
     @Transactional
+    public SalesStoryboardResponse qaScene(User user, String storyboardUuid, QaSalesSceneRequest request) {
+        SalesStoryboard entity = findOwnedStoryboard(user, storyboardUuid);
+        List<SalesSceneDto> scenes = readScenes(entity.getScenesJson());
+        SalesSceneDto target = scenes.stream()
+                .filter(s -> Objects.equals(s.getSceneNumber(), request.getSceneNumber()))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy cảnh số " + request.getSceneNumber()));
+
+        String decision = request.getDecision().trim().toUpperCase(Locale.ROOT);
+        if ("APPROVED".equals(decision)) {
+            if (!"COMPLETED".equalsIgnoreCase(target.getStatus())) {
+                throw new IllegalArgumentException("Chỉ có thể QA chấp nhận cảnh đã render xong.");
+            }
+            target.setQaStatus("APPROVED");
+            String videoSrc = firstNonBlank(target.getRawOutputUrl(), target.getOutputUrl());
+            if (videoSrc != null && ffmpegMediaService.isAvailable()) {
+                FfmpegMediaService.MixOutcome frameRes = ffmpegMediaService.extractLastFrame(
+                        videoSrc,
+                        entity.getStoryboardUuid() + "_s" + target.getSceneNumber()
+                );
+                if (frameRes.success()) {
+                    target.setLastFrameUrl(frameRes.outputUrl());
+                }
+            }
+            boolean allApproved = scenes.stream().allMatch(s -> "APPROVED".equalsIgnoreCase(s.getQaStatus()));
+            entity.setCurrentStep(allApproved ? "done" : "qa");
+            entity.setScenesJson(writeJson(scenes, "[]"));
+            SalesStoryboard saved = storyboardRepository.save(entity);
+            return mapToResponse(saved, fetchAvailableBalance(user), fetchJobsMap(user, scenes));
+        }
+
+        // REJECTED -> reset scene so user can re-render
+        target.setQaStatus("REJECTED");
+        target.setStatus("DRAFT");
+        target.setProgress(0);
+        target.setVideoJobUuid(null);
+        target.setOutputUrl(null);
+        target.setRawOutputUrl(null);
+        target.setMusicMixed(false);
+        target.setMusicMixError(null);
+        target.setErrorMessage(null);
+        target.setLastFrameUrl(null);
+        entity.setFinalVideoUrl(null);
+        entity.setCurrentStep("render");
+        entity.setStatus(deriveOverallStatus(scenes));
+        entity.setScenesJson(writeJson(scenes, "[]"));
+        SalesStoryboard saved = storyboardRepository.save(entity);
+
+        if (Boolean.TRUE.equals(request.getAutoRerender())) {
+            return renderStoryboard(user, storyboardUuid, RenderSalesStoryboardRequest.builder()
+                    .sceneNumbers(List.of(request.getSceneNumber()))
+                    .build());
+        }
+        return mapToResponse(saved, fetchAvailableBalance(user), fetchJobsMap(user, scenes));
+    }
+
+    @Override
+    @Transactional
     public List<SalesStoryboardResponse> getQueue(User user, int limit) {
         int safeLimit = Math.max(1, Math.min(50, limit));
         List<SalesStoryboard> storyboards = storyboardRepository.findByUserIdOrderByCreatedAtDesc(
@@ -427,12 +953,21 @@ public class SalesServiceImpl implements SalesService {
 
         List<String> allJobUuids = new ArrayList<>();
         Map<String, List<SalesSceneDto>> scenesByBoard = new HashMap<>();
+        Map<String, SalesTvcSettingsDto> tvcByBoard = new HashMap<>();
         for (SalesStoryboard sb : storyboards) {
             List<SalesSceneDto> parsed = readScenes(sb.getScenesJson());
             scenesByBoard.put(sb.getStoryboardUuid(), parsed);
+            SalesTvcSettingsDto tvc = readTvcSettings(sb);
+            tvcByBoard.put(sb.getStoryboardUuid(), tvc);
+            if (tvc.getHeroJobUuid() != null && !tvc.getHeroJobUuid().isBlank()) {
+                allJobUuids.add(tvc.getHeroJobUuid());
+            }
             for (SalesSceneDto sc : parsed) {
                 if (sc.getVideoJobUuid() != null && !sc.getVideoJobUuid().isBlank()) {
                     allJobUuids.add(sc.getVideoJobUuid());
+                }
+                if (sc.getStillJobUuid() != null && !sc.getStillJobUuid().isBlank()) {
+                    allJobUuids.add(sc.getStillJobUuid());
                 }
             }
         }
@@ -448,11 +983,16 @@ public class SalesServiceImpl implements SalesService {
         List<SalesStoryboardResponse> responses = new ArrayList<>(storyboards.size());
         for (SalesStoryboard sb : storyboards) {
             List<SalesSceneDto> scenes = scenesByBoard.getOrDefault(sb.getStoryboardUuid(), Collections.emptyList());
+            SalesTvcSettingsDto tvc = tvcByBoard.get(sb.getStoryboardUuid());
             boolean synced = mergeJobStatusIntoScenes(scenes, jobByUuid);
+            boolean syncedTvc = syncTvcJobStatus(tvc, jobByUuid);
             boolean mixedNow = mixReadyScenes(sb, scenes);
             String derived = deriveOverallStatus(scenes);
-            if (synced || mixedNow || !derived.equals(sb.getStatus())) {
+            if (synced || syncedTvc || mixedNow || !derived.equals(sb.getStatus())) {
                 sb.setScenesJson(writeJson(scenes, "[]"));
+                if (syncedTvc) {
+                    sb.setTvcSettingsJson(writeJson(tvc, "{}"));
+                }
                 sb.setStatus(derived);
                 storyboardRepository.save(sb);
             }
@@ -464,8 +1004,7 @@ public class SalesServiceImpl implements SalesService {
     @Override
     @Transactional
     public SalesStoryboardResponse mixAudio(User user, String storyboardUuid, MixSalesAudioRequest request) {
-        SalesStoryboard entity = storyboardRepository.findByStoryboardUuidAndUserId(storyboardUuid, user.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("SalesStoryboard", "storyboardUuid", storyboardUuid));
+        SalesStoryboard entity = findOwnedStoryboard(user, storyboardUuid);
 
         MixSalesAudioRequest safeReq = request != null ? request : new MixSalesAudioRequest();
         if (safeReq.getMusicTrack() != null) {
@@ -538,8 +1077,7 @@ public class SalesServiceImpl implements SalesService {
     @Override
     @Transactional
     public SalesStoryboardResponse exportFinalVideo(User user, String storyboardUuid, ExportSalesFinalRequest request) {
-        SalesStoryboard entity = storyboardRepository.findByStoryboardUuidAndUserId(storyboardUuid, user.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("SalesStoryboard", "storyboardUuid", storyboardUuid));
+        SalesStoryboard entity = findOwnedStoryboard(user, storyboardUuid);
 
         ExportSalesFinalRequest safeReq = request != null ? request : new ExportSalesFinalRequest();
         if (safeReq.getMusicTrack() != null) {
@@ -583,11 +1121,47 @@ public class SalesServiceImpl implements SalesService {
                     bgmVolume,
                     entity.getStoryboardUuid()
             );
-            if (outcome.success()) {
-                entity.setFinalVideoUrl(outcome.outputUrl());
-                entity.setFinalVideoError(null);
-            } else {
+            if (!outcome.success()) {
                 entity.setFinalVideoError(outcome.errorMessage());
+            } else {
+                String finalUrl = outcome.outputUrl();
+                SalesTvcSettingsDto tvc = readTvcSettings(entity);
+                boolean applyLogo = "placeholder".equalsIgnoreCase(tvc.getLogoMode())
+                        && tvc.getLogoUrl() != null && !tvc.getLogoUrl().isBlank();
+                boolean applyTts = Boolean.TRUE.equals(tvc.getTtsEnabled())
+                        && tvc.getTtsAudioUrl() != null && !tvc.getTtsAudioUrl().isBlank();
+                boolean applySrt = Boolean.TRUE.equals(tvc.getBurnSubtitles())
+                        && tvc.getTtsSrtContent() != null && !tvc.getTtsSrtContent().isBlank();
+                String targetAspect = trimToNull(tvc.getExportAspectRatio());
+
+                boolean applyAspectChange = targetAspect != null
+                        && entity.getAspectRatio() != null
+                        && !targetAspect.equalsIgnoreCase(entity.getAspectRatio());
+
+                if (applyLogo || applyTts || applySrt || applyAspectChange) {
+                    FfmpegMediaService.MixOutcome postOutcome = ffmpegMediaService.applySalesPostProcess(
+                            finalUrl,
+                            new FfmpegMediaService.SalesPostSpec(
+                                    applyTts ? tvc.getTtsAudioUrl() : null,
+                                    tvc.getTtsSrtContent(),
+                                    applySrt,
+                                    applyLogo ? tvc.getLogoUrl() : null,
+                                    tvc.getLogoPosition(),
+                                    tvc.getLogoWidthPct() != null ? tvc.getLogoWidthPct() : 16,
+                                    targetAspect,
+                                    entity.getStoryboardUuid()
+                            )
+                    );
+                    if (postOutcome != null && postOutcome.success()) {
+                        finalUrl = postOutcome.outputUrl();
+                        entity.setFinalVideoError(null);
+                    } else if (postOutcome != null) {
+                        entity.setFinalVideoError(postOutcome.errorMessage());
+                    }
+                } else {
+                    entity.setFinalVideoError(null);
+                }
+                entity.setFinalVideoUrl(finalUrl);
             }
         } finally {
             inFlightMixKeys.remove(exportKey);
@@ -623,18 +1197,44 @@ public class SalesServiceImpl implements SalesService {
     }
 
     @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void handleCompletedImageJob(String jobUuid) {
+        if (jobUuid == null || jobUuid.isBlank()) {
+            return;
+        }
+        AiJob job = aiJobRepository.findByJobUuid(jobUuid).orElse(null);
+        if (job == null || !"COMPLETED".equalsIgnoreCase(job.getStatus())) {
+            return;
+        }
+        List<SalesStoryboard> matching = storyboardRepository.findByScenesJsonContaining(jobUuid);
+        for (SalesStoryboard sb : matching) {
+            List<SalesSceneDto> scenes = readScenes(sb.getScenesJson());
+            boolean synced = mergeJobStatusIntoScenes(scenes, Map.of(jobUuid, job));
+            if (synced) {
+                sb.setScenesJson(writeJson(scenes, "[]"));
+                storyboardRepository.save(sb);
+            }
+        }
+    }
+
+    @Override
     @Transactional
     public void deleteStoryboard(User user, String storyboardUuid) {
-        SalesStoryboard entity = storyboardRepository.findByStoryboardUuidAndUserId(storyboardUuid, user.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("SalesStoryboard", "storyboardUuid", storyboardUuid));
+        SalesStoryboard entity = findOwnedStoryboard(user, storyboardUuid);
         storyboardRepository.delete(entity);
+    }
+
+    private SalesStoryboard findOwnedStoryboard(User user, String storyboardUuid) {
+        return storyboardRepository.findByStoryboardUuidAndUserId(storyboardUuid, user.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("SalesStoryboard", "storyboardUuid", storyboardUuid));
     }
 
     private StoryboardSynthesisResult synthesizeScenes(
             CreateSalesStoryboardRequest req,
             int sceneCount,
             int targetSeconds,
-            List<String> combinedRefs
+            List<String> combinedRefs,
+            SalesTvcSettingsDto tvcSettings
     ) {
         ScriptConfig scriptConfig = scriptConfigRepository.findByConfigKey("DEFAULT").orElse(null);
         if (scriptConfig != null
@@ -656,6 +1256,14 @@ public class SalesServiceImpl implements SalesService {
                     JsonNode root = scriptLlmClient.readLenientJson(jsonObj);
                     if (root != null && root.path("scenes").isArray() && !root.path("scenes").isEmpty()) {
                         String hook = root.path("hookHeadline").asText("").trim();
+                        if (tvcSettings != null) {
+                            String aiChar = root.path("characterDesc").asText("").trim();
+                            String aiWorld = root.path("worldDesc").asText("").trim();
+                            String aiAnchor = root.path("productAnchor").asText("").trim();
+                            if (!aiChar.isBlank()) tvcSettings.setCharacterDesc(aiChar);
+                            if (!aiWorld.isBlank()) tvcSettings.setWorldDesc(aiWorld);
+                            if (!aiAnchor.isBlank()) tvcSettings.setProductAnchor(aiAnchor);
+                        }
                         List<SalesSceneDto> parsedScenes = new ArrayList<>();
                         int idx = 1;
                         for (JsonNode s : root.path("scenes")) {
@@ -672,6 +1280,10 @@ public class SalesServiceImpl implements SalesService {
                                     .referenceImages(combinedRefs)
                                     .status("DRAFT")
                                     .progress(0)
+                                    .approved(false)
+                                    .stillStatus("NONE")
+                                    .stillApproved(false)
+                                    .qaStatus("PENDING")
                                     .build());
                             idx++;
                         }
@@ -709,7 +1321,7 @@ public class SalesServiceImpl implements SalesService {
                 SalesPromptCatalog.resolveTemplateTitle(req.getTemplateId()),
                 fallback,
                 "TEMPLATE",
-                "Đã tạo Storyboard theo mẫu chuyển đổi chuẩn (bạn có thể chỉnh từng cảnh trước khi quay)."
+                "Đã tạo Storyboard theo mẫu chuyển đổi chuẩn (bạn có thể chọn Concept & chỉnh từng cảnh trước khi quay)."
         );
     }
 
@@ -718,20 +1330,37 @@ public class SalesServiceImpl implements SalesService {
         String baseVisual = (scene.getVisualPrompt() != null && !scene.getVisualPrompt().isBlank())
                 ? scene.getVisualPrompt().trim()
                 : ("Commercial video showcasing " + entity.getProductName());
-        sb.append(truncate(baseVisual, 600));
+        sb.append(truncate(baseVisual, 820));
 
         if (scene.getCameraDirection() != null && !scene.getCameraDirection().isBlank()
                 && !baseVisual.toLowerCase(Locale.ROOT).contains("camera:")) {
-            sb.append(" Camera: ").append(truncate(scene.getCameraDirection().trim(), 120)).append(".");
+            sb.append(" Camera: ").append(truncate(scene.getCameraDirection().trim(), 100)).append(".");
         }
-        if (scene.getVoiceoverText() != null && !scene.getVoiceoverText().isBlank()) {
+        if (scene.getVoiceoverText() != null && !scene.getVoiceoverText().isBlank()
+                && !baseVisual.contains("Native dialogue / lip-sync:")) {
             sb.append(" Voice (")
                     .append(SalesPromptCatalog.resolveVoiceLabel(entity.getVoiceId()))
                     .append("): \"")
-                    .append(truncate(scene.getVoiceoverText().trim(), 220))
+                    .append(truncate(scene.getVoiceoverText().trim(), 200))
                     .append("\".");
         }
         return truncate(sb.toString(), 980);
+    }
+
+    private List<String> buildTvcReferenceList(SalesStoryboard entity, SalesTvcSettingsDto tvc) {
+        List<String> out = new ArrayList<>();
+        if (tvc != null && !Boolean.FALSE.equals(tvc.getKeepCharacterConsistent())) {
+            if (tvc.getHeroImageUrl() != null && !tvc.getHeroImageUrl().isBlank()) out.add(tvc.getHeroImageUrl());
+            if (tvc.getRefPackFrontUrl() != null && !tvc.getRefPackFrontUrl().isBlank()) out.add(tvc.getRefPackFrontUrl());
+            if (tvc.getRefPackThreeQuarterUrl() != null && !tvc.getRefPackThreeQuarterUrl().isBlank()) out.add(tvc.getRefPackThreeQuarterUrl());
+        }
+        for (String img : readStringList(entity.getProductImagesJson())) {
+            if (out.size() < 6 && !out.contains(img)) out.add(img);
+        }
+        for (String ctx : readStringList(entity.getContextImagesJson())) {
+            if (out.size() < 6 && !out.contains(ctx)) out.add(ctx);
+        }
+        return out;
     }
 
     private String resolvePreferredMode(AiModel model, boolean hasRefs) {
@@ -843,41 +1472,72 @@ public class SalesServiceImpl implements SalesService {
     private boolean mergeJobStatusIntoScenes(List<SalesSceneDto> scenes, Map<String, AiJob> jobByUuid) {
         boolean changed = false;
         for (SalesSceneDto sc : scenes) {
-            if (sc.getVideoJobUuid() == null) continue;
-            AiJob job = jobByUuid.get(sc.getVideoJobUuid());
-            if (job == null) continue;
-            String currentRaw = firstNonBlank(sc.getRawOutputUrl(), sc.getOutputUrl());
-            boolean jobOutputChanged = !Objects.equals(currentRaw, job.getOutputMediaUrl());
-            if (!Objects.equals(sc.getStatus(), job.getStatus())
-                    || !Objects.equals(sc.getProgress(), job.getProgress())
-                    || jobOutputChanged
-                    || !Objects.equals(sc.getErrorMessage(), job.getErrorMessage())) {
-                sc.setStatus(job.getStatus());
-                sc.setProgress(job.getProgress());
-                sc.setRawOutputUrl(job.getOutputMediaUrl());
-                if (jobOutputChanged || !"COMPLETED".equalsIgnoreCase(job.getStatus())) {
-                    sc.setOutputUrl(job.getOutputMediaUrl());
-                    sc.setMusicMixed(false);
-                    sc.setMusicMixError(null);
-                } else if (!Boolean.TRUE.equals(sc.getMusicMixed())) {
-                    sc.setOutputUrl(job.getOutputMediaUrl());
+            if (sc.getVideoJobUuid() != null) {
+                AiJob job = jobByUuid.get(sc.getVideoJobUuid());
+                if (job != null) {
+                    String currentRaw = firstNonBlank(sc.getRawOutputUrl(), sc.getOutputUrl());
+                    boolean jobOutputChanged = !Objects.equals(currentRaw, job.getOutputMediaUrl());
+                    if (!Objects.equals(sc.getStatus(), job.getStatus())
+                            || !Objects.equals(sc.getProgress(), job.getProgress())
+                            || jobOutputChanged
+                            || !Objects.equals(sc.getErrorMessage(), job.getErrorMessage())) {
+                        sc.setStatus(job.getStatus());
+                        sc.setProgress(job.getProgress());
+                        sc.setRawOutputUrl(job.getOutputMediaUrl());
+                        if (jobOutputChanged || !"COMPLETED".equalsIgnoreCase(job.getStatus())) {
+                            sc.setOutputUrl(job.getOutputMediaUrl());
+                            sc.setMusicMixed(false);
+                            sc.setMusicMixError(null);
+                        } else if (!Boolean.TRUE.equals(sc.getMusicMixed())) {
+                            sc.setOutputUrl(job.getOutputMediaUrl());
+                        }
+                        sc.setErrorMessage(job.getErrorMessage());
+                        if (job.getCostCredits() != null) {
+                            sc.setCostCredits(job.getCostCredits());
+                        }
+                        changed = true;
+                    }
                 }
-                sc.setErrorMessage(job.getErrorMessage());
-                if (job.getCostCredits() != null) {
-                    sc.setCostCredits(job.getCostCredits());
+            }
+
+            if (sc.getStillJobUuid() != null) {
+                AiJob stillJob = jobByUuid.get(sc.getStillJobUuid());
+                if (stillJob != null) {
+                    if (!Objects.equals(sc.getStillStatus(), stillJob.getStatus())
+                            || !Objects.equals(sc.getStillImageUrl(), stillJob.getOutputMediaUrl())) {
+                        sc.setStillStatus(stillJob.getStatus());
+                        if (stillJob.getOutputMediaUrl() != null && !stillJob.getOutputMediaUrl().isBlank()) {
+                            sc.setStillImageUrl(stillJob.getOutputMediaUrl());
+                        }
+                        if ("FAILED".equalsIgnoreCase(stillJob.getStatus()) && stillJob.getErrorMessage() != null) {
+                            sc.setErrorMessage(stillJob.getErrorMessage());
+                        }
+                        changed = true;
+                    }
                 }
-                changed = true;
             }
         }
         return changed;
     }
 
+    private boolean syncTvcJobStatus(SalesTvcSettingsDto tvc, Map<String, AiJob> jobByUuid) {
+        if (tvc == null || tvc.getHeroJobUuid() == null) return false;
+        AiJob heroJob = jobByUuid.get(tvc.getHeroJobUuid());
+        if (heroJob != null && "COMPLETED".equalsIgnoreCase(heroJob.getStatus())
+                && heroJob.getOutputMediaUrl() != null
+                && !Objects.equals(tvc.getHeroImageUrl(), heroJob.getOutputMediaUrl())) {
+            tvc.setHeroImageUrl(heroJob.getOutputMediaUrl());
+            return true;
+        }
+        return false;
+    }
+
     private Map<String, AiJob> fetchJobsMap(User user, List<SalesSceneDto> scenes) {
-        List<String> uuids = scenes.stream()
-                .map(SalesSceneDto::getVideoJobUuid)
-                .filter(Objects::nonNull)
-                .filter(s -> !s.isBlank())
-                .toList();
+        List<String> uuids = new ArrayList<>();
+        for (SalesSceneDto sc : scenes) {
+            if (sc.getVideoJobUuid() != null && !sc.getVideoJobUuid().isBlank()) uuids.add(sc.getVideoJobUuid());
+            if (sc.getStillJobUuid() != null && !sc.getStillJobUuid().isBlank()) uuids.add(sc.getStillJobUuid());
+        }
         if (uuids.isEmpty()) return Collections.emptyMap();
         Map<String, AiJob> map = new HashMap<>();
         for (AiJob j : aiJobRepository.findByJobUuidInAndUserId(uuids, user.getId())) {
@@ -917,6 +1577,8 @@ public class SalesServiceImpl implements SalesService {
     ) {
         List<SalesSceneDto> scenes = readScenes(sb.getScenesJson());
         mergeJobStatusIntoScenes(scenes, jobByUuid);
+        SalesTvcSettingsDto tvcSettings = readTvcSettings(sb);
+        List<SalesConceptDto> concepts = readConcepts(sb);
 
         return SalesStoryboardResponse.builder()
                 .id(sb.getId())
@@ -952,9 +1614,98 @@ public class SalesServiceImpl implements SalesService {
                 .estimatedCost(sb.getEstimatedCost())
                 .availableBalance(availableBalance)
                 .status(sb.getStatus())
+                .currentStep(firstNonBlank(sb.getCurrentStep(), inferStepForLegacy(sb, scenes)))
+                .selectedConceptId(firstNonBlank(sb.getSelectedConceptId(), concepts.isEmpty() ? null : concepts.get(0).getId()))
+                .concepts(concepts)
+                .tvcSettings(tvcSettings)
                 .createdAt(sb.getCreatedAt())
                 .updatedAt(sb.getUpdatedAt())
                 .build();
+    }
+
+    private String inferStepForLegacy(SalesStoryboard sb, List<SalesSceneDto> scenes) {
+        if (sb.getFinalVideoUrl() != null && !sb.getFinalVideoUrl().isBlank()) return "done";
+        String st = sb.getStatus() != null ? sb.getStatus().toUpperCase(Locale.ROOT) : "DRAFT";
+        if ("COMPLETED".equals(st)) return "qa";
+        if ("RENDERING".equals(st) || "PARTIAL".equals(st) || "FAILED".equals(st)) return "render";
+        return "concept";
+    }
+
+    private List<SalesConceptDto> ensureConcepts(SalesStoryboard sb) {
+        List<SalesConceptDto> existing = readConceptsRaw(sb.getConceptsJson());
+        if (!existing.isEmpty()) return existing;
+        CreateSalesStoryboardRequest req = toCreationRequest(sb);
+        List<SalesSceneDto> baseScenes = readScenes(sb.getScenesJson());
+        int targetSeconds = parseSeconds(sb.getDuration(), 10);
+        List<String> combinedRefs = combineRefs(
+                readStringList(sb.getProductImagesJson()),
+                readStringList(sb.getContextImagesJson())
+        );
+        return SalesPromptCatalog.buildConceptVariants(req, baseScenes, readTvcSettings(sb), targetSeconds, combinedRefs);
+    }
+
+    private List<SalesConceptDto> readConcepts(SalesStoryboard sb) {
+        List<SalesConceptDto> existing = readConceptsRaw(sb.getConceptsJson());
+        if (!existing.isEmpty()) return existing;
+        return ensureConcepts(sb);
+    }
+
+    private SalesTvcSettingsDto readTvcSettings(SalesStoryboard sb) {
+        SalesTvcSettingsDto parsed = readJsonOrDefault(sb.getTvcSettingsJson(), SalesTvcSettingsDto.class, null);
+        return SalesPromptCatalog.mergeTvcDefaults(parsed, sb);
+    }
+
+    private CreateSalesStoryboardRequest toCreationRequest(SalesStoryboard sb) {
+        return CreateSalesStoryboardRequest.builder()
+                .projectId(sb.getProjectId())
+                .productName(sb.getProductName())
+                .productUrl(sb.getProductUrl())
+                .productImages(readStringList(sb.getProductImagesJson()))
+                .contextImages(readStringList(sb.getContextImagesJson()))
+                .sellingPrice(sb.getSellingPrice())
+                .originalPrice(sb.getOriginalPrice())
+                .uspText(sb.getUspText())
+                .scriptStyle(sb.getScriptStyle())
+                .templateId(sb.getTemplateId())
+                .sceneCount(sb.getSceneCount())
+                .voiceId(sb.getVoiceId())
+                .modelId(sb.getVideoModelId())
+                .duration(sb.getDuration())
+                .resolution(sb.getResolution())
+                .aspectRatio(sb.getAspectRatio())
+                .build();
+    }
+
+    private SalesSceneDto copyScene(SalesSceneDto src) {
+        return SalesSceneDto.builder()
+                .sceneNumber(src.getSceneNumber())
+                .title(src.getTitle())
+                .visualPrompt(src.getVisualPrompt())
+                .stillPrompt(src.getStillPrompt())
+                .voiceoverText(src.getVoiceoverText())
+                .onScreenText(src.getOnScreenText())
+                .cameraDirection(src.getCameraDirection())
+                .durationSeconds(src.getDurationSeconds())
+                .referenceImages(src.getReferenceImages() != null ? new ArrayList<>(src.getReferenceImages()) : null)
+                .status(firstNonBlank(src.getStatus(), "DRAFT"))
+                .progress(src.getProgress() != null ? src.getProgress() : 0)
+                .approved(Boolean.TRUE.equals(src.getApproved()))
+                .stillStatus(firstNonBlank(src.getStillStatus(), "NONE"))
+                .stillApproved(Boolean.TRUE.equals(src.getStillApproved()))
+                .qaStatus(firstNonBlank(src.getQaStatus(), "PENDING"))
+                .build();
+    }
+
+    private String joinVoiceoverScript(List<SalesSceneDto> scenes) {
+        if (scenes == null || scenes.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (SalesSceneDto sc : scenes) {
+            if (sc.getVoiceoverText() != null && !sc.getVoiceoverText().isBlank()) {
+                if (!sb.isEmpty()) sb.append("\n");
+                sb.append(sc.getVoiceoverText().trim());
+            }
+        }
+        return sb.toString();
     }
 
     private BigDecimal fetchAvailableBalance(User user) {
@@ -1098,6 +1849,15 @@ public class SalesServiceImpl implements SalesService {
             return MAPPER.readValue(json, new TypeReference<List<SalesSceneDto>>() {});
         } catch (Exception e) {
             return new ArrayList<>();
+        }
+    }
+
+    private List<SalesConceptDto> readConceptsRaw(String json) {
+        if (json == null || json.isBlank()) return Collections.emptyList();
+        try {
+            return MAPPER.readValue(json, new TypeReference<List<SalesConceptDto>>() {});
+        } catch (Exception e) {
+            return Collections.emptyList();
         }
     }
 

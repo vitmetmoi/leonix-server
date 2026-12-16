@@ -48,6 +48,13 @@ public class SalesStoryboardResponse {
     private BigDecimal estimatedCost;
     private BigDecimal availableBalance;
     private String status;
+
+    // 6-step Pipeline fields
+    private String currentStep;
+    private String selectedConceptId;
+    private List<SalesConceptDto> concepts;
+    private SalesTvcSettingsDto tvcSettings;
+
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

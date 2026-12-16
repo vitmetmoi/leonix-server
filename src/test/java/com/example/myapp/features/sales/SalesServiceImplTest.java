@@ -312,4 +312,137 @@ class SalesServiceImplTest {
         assertEquals("/uploads/media/final_sales_exp.mp4", res.getFinalVideoUrl());
         assertNull(res.getFinalVideoError());
     }
+
+    @Test
+    void createStoryboard_buildsThreeConceptVariantsWithStructuredLocks() {
+        when(aiModelRepository.findById("xai/grok-imagine-video")).thenReturn(Optional.of(videoModel));
+        when(aiGatewayService.calculatePrice(eq("xai/grok-imagine-video"), anyString(), any(), any(), any()))
+                .thenReturn(BigDecimal.valueOf(700));
+        when(scriptConfigRepository.findByConfigKey("DEFAULT")).thenReturn(Optional.empty());
+        when(storyboardRepository.save(any(SalesStoryboard.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(walletService.getWalletResponse(user))
+                .thenReturn(WalletResponse.builder().available(BigDecimal.valueOf(10000)).build());
+
+        CreateSalesStoryboardRequest req = CreateSalesStoryboardRequest.builder()
+                .productName("Túi xách da bò")
+                .productImages(List.of("/api/uploads/bag.png"))
+                .sceneCount(1)
+                .scriptStyle("ugc-review")
+                .templateId("hook-sp-benefit-cta")
+                .modelId("xai/grok-imagine-video")
+                .duration("10s")
+                .resolution("720p")
+                .aspectRatio("9:16")
+                .build();
+
+        SalesStoryboardResponse res = salesService.createStoryboard(user, req);
+
+        assertEquals("concept", res.getCurrentStep());
+        assertEquals("concept-primary", res.getSelectedConceptId());
+        assertNotNull(res.getConcepts());
+        assertEquals(3, res.getConcepts().size());
+        assertEquals("Hook → SP → Lợi ích → CTA", res.getConcepts().get(0).getTitle());
+        assertEquals("Biến thể ưu tiên SP", res.getConcepts().get(1).getTitle());
+        assertEquals("Biến thể social nhanh", res.getConcepts().get(2).getTitle());
+
+        String primaryPrompt = res.getScenes().get(0).getVisualPrompt();
+        assertTrue(primaryPrompt.contains("PRODUCT REFERENCE LOCK"));
+        assertTrue(primaryPrompt.contains("IDENTITY LOCK"));
+        assertTrue(primaryPrompt.contains("WORLD LOCK"));
+        assertTrue(primaryPrompt.contains("CLEAN AD FOOTAGE ONLY"));
+        assertTrue(primaryPrompt.contains("Lighting family: golden_hour"));
+        assertTrue(primaryPrompt.contains("Shot 1 (0s–2s"));
+        assertTrue(primaryPrompt.contains("Shot 4 (8s–10s"));
+        assertTrue(primaryPrompt.contains("VOICE LOCK"));
+    }
+
+    @Test
+    void selectConcept_switchesToSocialFastPromptAndAdvancesStep() {
+        when(aiModelRepository.findById("xai/grok-imagine-video")).thenReturn(Optional.of(videoModel));
+        when(aiGatewayService.calculatePrice(eq("xai/grok-imagine-video"), anyString(), any(), any(), any()))
+                .thenReturn(BigDecimal.valueOf(700));
+        when(scriptConfigRepository.findByConfigKey("DEFAULT")).thenReturn(Optional.empty());
+        when(storyboardRepository.save(any(SalesStoryboard.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(walletService.getWalletResponse(user))
+                .thenReturn(WalletResponse.builder().available(BigDecimal.valueOf(10000)).build());
+
+        CreateSalesStoryboardRequest createReq = CreateSalesStoryboardRequest.builder()
+                .productName("Son kem lì")
+                .productImages(List.of("/api/uploads/lip.png"))
+                .sceneCount(1)
+                .modelId("xai/grok-imagine-video")
+                .duration("10s")
+                .build();
+
+        SalesStoryboardResponse created = salesService.createStoryboard(user, createReq);
+        SalesStoryboard stored = SalesStoryboard.builder()
+                .id(7L)
+                .storyboardUuid(created.getStoryboardUuid())
+                .user(user)
+                .productName("Son kem lì")
+                .productImagesJson("[\"/api/uploads/lip.png\"]")
+                .contextImagesJson("[]")
+                .scriptStyle("ugc-review")
+                .templateId("hook-sp-benefit-cta")
+                .sceneCount(1)
+                .voiceId("nu-mien-bac")
+                .videoModelId("xai/grok-imagine-video")
+                .duration("10s")
+                .currentStep("concept")
+                .selectedConceptId("concept-primary")
+                .scenesJson("[{\"sceneNumber\":1,\"title\":\"Single 10s\",\"visualPrompt\":\"old\",\"voiceoverText\":\"Thử ngay\",\"status\":\"DRAFT\",\"progress\":0}]")
+                .status("DRAFT")
+                .build();
+
+        when(storyboardRepository.findByStoryboardUuidAndUserId(created.getStoryboardUuid(), 10L))
+                .thenReturn(Optional.of(stored));
+
+        SalesStoryboardResponse switched = salesService.selectConcept(
+                user,
+                created.getStoryboardUuid(),
+                SelectSalesConceptRequest.builder().conceptId("concept-social-fast").build()
+        );
+
+        assertEquals("concept-social-fast", switched.getSelectedConceptId());
+        assertEquals("scenes", switched.getCurrentStep());
+        String updatedPrompt = switched.getScenes().get(0).getVisualPrompt();
+        assertTrue(updatedPrompt.contains("Lighting family: natural"));
+        assertTrue(updatedPrompt.contains("Fast social energy, handheld feel."));
+    }
+
+    @Test
+    void qaScene_approvedExtractsLastFrameAndCompletesPipeline() {
+        SalesStoryboard board = SalesStoryboard.builder()
+                .id(8L)
+                .storyboardUuid("sales_qa1")
+                .user(user)
+                .productName("Serum C")
+                .scriptStyle("ugc-review")
+                .templateId("hook-sp-benefit-cta")
+                .sceneCount(1)
+                .videoModelId("xai/grok-imagine-video")
+                .currentStep("qa")
+                .scenesJson("[{\"sceneNumber\":1,\"title\":\"S1\",\"status\":\"COMPLETED\",\"progress\":100,\"rawOutputUrl\":\"/uploads/media/raw_qa1.mp4\",\"outputUrl\":\"/uploads/media/raw_qa1.mp4\",\"qaStatus\":\"PENDING\"}]")
+                .status("COMPLETED")
+                .build();
+
+        when(storyboardRepository.findByStoryboardUuidAndUserId("sales_qa1", 10L))
+                .thenReturn(Optional.of(board));
+        when(ffmpegMediaService.isAvailable()).thenReturn(true);
+        when(ffmpegMediaService.extractLastFrame("/uploads/media/raw_qa1.mp4", "sales_qa1_s1"))
+                .thenReturn(FfmpegMediaService.MixOutcome.ok("/uploads/media/lastframe_sales_qa1_s1.png"));
+        when(storyboardRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(walletService.getWalletResponse(user))
+                .thenReturn(WalletResponse.builder().available(BigDecimal.valueOf(5000)).build());
+
+        SalesStoryboardResponse res = salesService.qaScene(
+                user,
+                "sales_qa1",
+                QaSalesSceneRequest.builder().sceneNumber(1).decision("APPROVED").build()
+        );
+
+        assertEquals("done", res.getCurrentStep());
+        assertEquals("APPROVED", res.getScenes().get(0).getQaStatus());
+        assertEquals("/uploads/media/lastframe_sales_qa1_s1.png", res.getScenes().get(0).getLastFrameUrl());
+    }
 }
