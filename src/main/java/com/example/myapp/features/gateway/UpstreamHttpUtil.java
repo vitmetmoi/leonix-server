@@ -5,14 +5,19 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestTemplate;
 
+import java.nio.file.Path;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -54,11 +59,40 @@ public class UpstreamHttpUtil {
         return parse(resp.getBody());
     }
 
+    /**
+     * Upload a local reference file to an upstream multipart media endpoint (e.g. Jenca
+     * {@code /v1/media/upload}) using the same endpoint authentication headers.
+     */
+    public JsonNode executeMultipartUpload(
+            AiUpstreamEndpoint endpoint,
+            String uploadUrl,
+            Map<String, Object> params,
+            Path filePath
+    ) {
+        HttpHeaders headers = buildHeaders(endpoint, params);
+        headers.remove(HttpHeaders.CONTENT_TYPE);
+        headers.remove("content-type");
+        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+        if (!headers.containsKey(HttpHeaders.AUTHORIZATION)
+                && endpoint.getApiKeyEncrypted() != null
+                && !endpoint.getApiKeyEncrypted().isBlank()) {
+            headers.setBearerAuth(endpoint.getApiKeyEncrypted());
+        }
+
+        MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+        body.add("file", new FileSystemResource(filePath));
+
+        HttpEntity<MultiValueMap<String, Object>> entity = new HttpEntity<>(body, headers);
+        ResponseEntity<String> resp = exchangeWithTransientRetry(
+                endpoint.getName() + " [media-upload]", uploadUrl, HttpMethod.POST, entity);
+        return parse(resp.getBody());
+    }
+
     private ResponseEntity<String> exchangeWithTransientRetry(
             String endpointName,
             String url,
             HttpMethod method,
-            HttpEntity<String> entity
+            HttpEntity<?> entity
     ) {
         int maxAttempts = 2;
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {

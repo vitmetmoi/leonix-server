@@ -3,15 +3,19 @@ package com.example.myapp.features.gateway;
 import com.example.myapp.exception.ResourceNotFoundException;
 import com.example.myapp.features.gateway.dto.*;
 import com.example.myapp.features.requestaudit.RequestAuditService;
+import com.example.myapp.features.upload.PublicMediaUrlResolver;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClientResponseException;
 import java.math.BigDecimal;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -26,6 +30,22 @@ public class AiGatewayServiceImpl implements AiGatewayService {
     private final AiUpstreamEndpointRepository aiUpstreamEndpointRepository;
     private final AiModelPricingRepository aiModelPricingRepository;
     private final UpstreamHttpUtil upstreamHttpUtil;
+
+    @Autowired(required = false)
+    private PublicMediaUrlResolver publicMediaUrlResolver;
+
+    void setPublicMediaUrlResolver(PublicMediaUrlResolver publicMediaUrlResolver) {
+        this.publicMediaUrlResolver = publicMediaUrlResolver;
+    }
+
+    private final Map<String, String> stagedUpstreamMediaCache = Collections.synchronizedMap(
+            new LinkedHashMap<>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+                    return size() > 256;
+                }
+            }
+    );
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -194,21 +214,22 @@ public class AiGatewayServiceImpl implements AiGatewayService {
             log.info("Attempting upstream #{} [Priority {}]: {}", attempts, upstream.getPriority(), upstream.getName());
 
             try {
-                // Resolve the final dispatch URL (body/headers are interpolated inside the HTTP util)
-                String interpolatedUrl = interpolate(upstream.getEndpointUrl(), params);
-                lastAttempted = upstream;
-                lastEndpointUrl = interpolatedUrl;
-                lastRenderedBody = upstreamHttpUtil.renderRequestBody(upstream, params);
-                lastRawResponse = null;
-
-                // Check circuit breaker
+                // Check circuit breaker before resolving/staging media assets
                 if ("SUSPENDED".equalsIgnoreCase(upstream.getHealthStatus()) && upstream.getConsecutiveFailures() > 5) {
                     log.warn("Upstream '{}' is SUSPENDED by Circuit Breaker. Skipping to next priority.", upstream.getName());
                     continue;
                 }
 
+                // Resolve the final dispatch URL and stage non-public local reference images if needed
+                String interpolatedUrl = interpolate(upstream.getEndpointUrl(), params);
+                Map<String, Object> effectiveParams = resolveUpstreamMediaParams(upstream, interpolatedUrl, params);
+                lastAttempted = upstream;
+                lastEndpointUrl = interpolatedUrl;
+                lastRenderedBody = upstreamHttpUtil.renderRequestBody(upstream, effectiveParams);
+                lastRawResponse = null;
+
                 // Execute the real upstream call and interpret its response
-                JsonNode respRoot = upstreamHttpUtil.executeCall(upstream, params);
+                JsonNode respRoot = upstreamHttpUtil.executeCall(upstream, effectiveParams);
                 String dispatchRawResponse = (respRoot != null && !respRoot.isNull()) ? respRoot.toString() : null;
                 String workerTaskId = upstreamHttpUtil.resolveMapping(upstream, respRoot, "job_id");
                 String status = upstreamHttpUtil.resolveMapping(upstream, respRoot, "status");
@@ -322,6 +343,219 @@ public class AiGatewayServiceImpl implements AiGatewayService {
                 .filter(c -> c.getDispatchGroup() != null)
                 .findFirst()
                 .orElse(null);
+    }
+
+    private Map<String, Object> resolveUpstreamMediaParams(
+            AiUpstreamEndpoint upstream,
+            String interpolatedEndpointUrl,
+            Map<String, Object> rawParams
+    ) {
+        if (rawParams == null || rawParams.isEmpty() || publicMediaUrlResolver == null) {
+            return rawParams;
+        }
+        List<String> rawRefs = extractStringListParam(rawParams, "referenceImages", "REFERENCE_IMAGES");
+        String singleRef = extractFirstNonBlankParam(rawParams, "referenceImageUrl", "REFERENCE_IMAGE_URL");
+        if (rawRefs.isEmpty() && singleRef != null) {
+            rawRefs = List.of(singleRef);
+        }
+        String drivingVideo = extractFirstNonBlankParam(
+                rawParams, "drivingVideoUrl", "DRIVING_VIDEO_URL", "videoUrl", "VIDEO_URL", "motionVideoUrl", "MOTION_VIDEO_URL");
+        if (rawRefs.isEmpty() && drivingVideo == null) {
+            return rawParams;
+        }
+
+        boolean upstreamIsPublic = publicMediaUrlResolver.isPublicHttpUrl(interpolatedEndpointUrl);
+        Map<String, Object> effective = new HashMap<>(rawParams);
+
+        if (!rawRefs.isEmpty()) {
+            List<String> resolvedRefs = new ArrayList<>(rawRefs.size());
+            boolean changed = false;
+            for (String ref : rawRefs) {
+                String resolved = resolveOrStageSingleMedia(upstream, interpolatedEndpointUrl, effective, ref, upstreamIsPublic, false);
+                if (resolved != null && !resolved.isBlank()) {
+                    resolvedRefs.add(resolved);
+                    if (!resolved.equals(ref)) {
+                        changed = true;
+                    }
+                }
+            }
+            if (changed || !resolvedRefs.equals(rawRefs)) {
+                effective.put("referenceImages", resolvedRefs);
+                effective.put("REFERENCE_IMAGES", resolvedRefs);
+                String first = resolvedRefs.isEmpty() ? "" : resolvedRefs.get(0);
+                effective.put("referenceImageUrl", first);
+                effective.put("REFERENCE_IMAGE_URL", first);
+            }
+        }
+
+        if (drivingVideo != null) {
+            String resolvedVideo = resolveOrStageSingleMedia(upstream, interpolatedEndpointUrl, effective, drivingVideo, upstreamIsPublic, true);
+            if (resolvedVideo != null && !resolvedVideo.equals(drivingVideo)) {
+                effective.put("drivingVideoUrl", resolvedVideo);
+                effective.put("DRIVING_VIDEO_URL", resolvedVideo);
+                effective.put("videoUrl", resolvedVideo);
+                effective.put("VIDEO_URL", resolvedVideo);
+                effective.put("motionVideoUrl", resolvedVideo);
+                effective.put("MOTION_VIDEO_URL", resolvedVideo);
+            }
+        }
+        return effective;
+    }
+
+    private String resolveOrStageSingleMedia(
+            AiUpstreamEndpoint upstream,
+            String interpolatedEndpointUrl,
+            Map<String, Object> params,
+            String rawUrl,
+            boolean upstreamIsPublic,
+            boolean isVideoField
+    ) {
+        if (rawUrl == null || rawUrl.isBlank()) {
+            return rawUrl;
+        }
+        String candidate = publicMediaUrlResolver.toPublicUrl(rawUrl.trim());
+        String lower = candidate.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("data:") || publicMediaUrlResolver.isPublicHttpUrl(candidate)) {
+            return candidate;
+        }
+        if (!upstreamIsPublic) {
+            return candidate;
+        }
+
+        Path localFile = publicMediaUrlResolver.resolveLocalUploadPath(candidate);
+        if (localFile == null || !Files.isRegularFile(localFile)) {
+            return candidate;
+        }
+        if (isVideoField) {
+            log.warn("Reference video URL '{}' is non-public when calling '{}'; set APP_PUBLIC_BASE_URL to a public HTTPS domain so external upstreams can download videos.",
+                    candidate, upstream.getName());
+            return candidate;
+        }
+        if (!publicMediaUrlResolver.isStageableImageFile(localFile)) {
+            return candidate;
+        }
+
+        String uploadUrl = deriveMediaUploadUrl(interpolatedEndpointUrl);
+        if (uploadUrl == null) {
+            return candidate;
+        }
+        String staged = stageLocalImageToUpstream(upstream, uploadUrl, params, localFile);
+        return (staged != null && !staged.isBlank()) ? staged : candidate;
+    }
+
+    private String stageLocalImageToUpstream(
+            AiUpstreamEndpoint upstream,
+            String uploadUrl,
+            Map<String, Object> params,
+            Path localFile
+    ) {
+        try {
+            long mtime = Files.getLastModifiedTime(localFile).toMillis();
+            long size = Files.size(localFile);
+            String cacheKey = uploadUrl + "|" + localFile.toAbsolutePath().normalize() + "|" + mtime + "|" + size;
+            String cached = stagedUpstreamMediaCache.get(cacheKey);
+            if (cached != null && !cached.isBlank()) {
+                return cached;
+            }
+
+            JsonNode resp = upstreamHttpUtil.executeMultipartUpload(upstream, uploadUrl, params, localFile);
+            String uploadedUrl = extractUploadedMediaUrl(resp, uploadUrl);
+            if (uploadedUrl != null && !uploadedUrl.isBlank()) {
+                stagedUpstreamMediaCache.put(cacheKey, uploadedUrl);
+                log.info("Staged local reference image '{}' to upstream '{}' -> {}",
+                        localFile.getFileName(), upstream.getName(), uploadedUrl);
+                return uploadedUrl;
+            }
+            log.warn("Upstream '{}' media upload returned no usable URL for '{}': {}",
+                    upstream.getName(), localFile.getFileName(), resp);
+        } catch (Exception ex) {
+            log.warn("Failed to stage local reference image '{}' to '{}': {}",
+                    localFile.getFileName(), uploadUrl, ex.getMessage());
+        }
+        return null;
+    }
+
+    private String deriveMediaUploadUrl(String endpointUrl) {
+        if (endpointUrl == null || endpointUrl.isBlank()) {
+            return null;
+        }
+        try {
+            URI uri = URI.create(endpointUrl.trim());
+            if (uri.getScheme() == null || uri.getAuthority() == null) {
+                return null;
+            }
+            String path = uri.getRawPath();
+            String uploadPath = "/v1/media/upload";
+            if (path != null) {
+                int v1Idx = path.indexOf("/v1/");
+                if (v1Idx >= 0) {
+                    uploadPath = path.substring(0, v1Idx) + "/v1/media/upload";
+                }
+            }
+            return new URI(uri.getScheme(), uri.getAuthority(), uploadPath, null, null).toString();
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private String extractUploadedMediaUrl(JsonNode root, String uploadUrl) {
+        if (root == null || root.isNull()) {
+            return null;
+        }
+        String[] candidates = {
+                textAt(root, "url"),
+                textAt(root, "fileUrl"),
+                textAt(root, "file_url"),
+                textAt(root, "imageUrl"),
+                textAt(root, "image_url"),
+                textAt(root.get("data"), "url"),
+                textAt(root.get("data"), "fileUrl"),
+                textAt(root.get("data"), "file_url"),
+                textAt(root.get("data"), "imageUrl"),
+                textAt(root.get("data"), "image_url")
+        };
+        for (String cand : candidates) {
+            if (cand != null && !cand.isBlank()) {
+                return normalizeOutputUrl(cand.trim(), uploadUrl);
+            }
+        }
+        return null;
+    }
+
+    private String textAt(JsonNode node, String field) {
+        if (node == null || node.isNull() || !node.has(field)) {
+            return null;
+        }
+        JsonNode val = node.get(field);
+        return (val != null && val.isTextual()) ? val.asText() : null;
+    }
+
+    private List<String> extractStringListParam(Map<String, Object> params, String... keys) {
+        for (String key : keys) {
+            Object val = params.get(key);
+            if (val instanceof Collection<?> col && !col.isEmpty()) {
+                List<String> out = new ArrayList<>();
+                for (Object item : col) {
+                    if (item != null && !item.toString().isBlank()) {
+                        out.add(item.toString().trim());
+                    }
+                }
+                if (!out.isEmpty()) {
+                    return out;
+                }
+            }
+        }
+        return Collections.emptyList();
+    }
+
+    private String extractFirstNonBlankParam(Map<String, Object> params, String... keys) {
+        for (String key : keys) {
+            Object val = params.get(key);
+            if (val != null && !val.toString().isBlank()) {
+                return val.toString().trim();
+            }
+        }
+        return null;
     }
 
     private String normalizeOutputUrl(String outputUrl, String endpointUrl) {

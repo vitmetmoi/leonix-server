@@ -1,14 +1,18 @@
 package com.example.myapp.features.gateway;
 
 import com.example.myapp.features.gateway.dto.UpstreamExecutionResult;
+import com.example.myapp.features.upload.PublicMediaUrlResolver;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestTemplate;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -328,6 +332,161 @@ class UpstreamHttpUtilTest {
         assertTrue(result.isAsynchronous());
         assertEquals("vid_987654", result.getWorkerTaskId());
         assertNull(result.getProgress());
+        mockServer.verify();
+    }
+
+    @Test
+    void stagesNonPublicLocalReferenceImageViaUpstreamMediaUploadAndCachesResult(@TempDir Path tempDir) throws Exception {
+        Path localImg = tempDir.resolve("c37bc608-product.jpg");
+        Files.write(localImg, new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 1, 2, 3});
+
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer mockServer = MockRestServiceServer.createServer(restTemplate);
+        UpstreamHttpUtil util = new UpstreamHttpUtil(restTemplate);
+
+        AiModelRepository modelRepo = mock(AiModelRepository.class);
+        AiCapabilityRepository capRepo = mock(AiCapabilityRepository.class);
+        AiUpstreamEndpointRepository endpointRepo = mock(AiUpstreamEndpointRepository.class);
+        AiModelPricingRepository pricingRepo = mock(AiModelPricingRepository.class);
+        AiGatewayServiceImpl gateway = new AiGatewayServiceImpl(modelRepo, capRepo, endpointRepo, pricingRepo, util);
+        gateway.setPublicMediaUrlResolver(new PublicMediaUrlResolver("http://localhost:8080", "/api", tempDir.toString()));
+
+        AiDispatchGroup group = AiDispatchGroup.builder().id(9L).groupCode("dg-seedance").name("Seedance 2.0").build();
+        AiModel model = AiModel.builder().id("seedance_2.0").name("Seedance 2.0").provider("jencastudio").serviceType("VIDEO").build();
+        AiCapability cap = AiCapability.builder().id(19L).model(model).capabilityCode("i2v").dispatchGroup(group).isActive(true).build();
+        AiUpstreamEndpoint endpoint = AiUpstreamEndpoint.builder()
+                .id(29L)
+                .dispatchGroup(group)
+                .name("Jenca Jobs Node")
+                .priority(1)
+                .weight(100)
+                .httpMethod("POST")
+                .endpointUrl("https://api.jencastudio.com/v1/jobs")
+                .pollingUrlTemplate("https://api.jencastudio.com/v1/jobs/{{task_id}}")
+                .apiKeyEncrypted("jenca_sk_test_123")
+                .headersTemplate("{\"Authorization\":\"Bearer {{API_KEY}}\",\"Content-Type\":\"application/json\"}")
+                .requestBodyTemplate("{\"model\":\"{{MODEL}}\",\"prompt\":\"{{PROMPT}}\",\"mode\":\"{{MODE}}\",\"referenceImages\":\"{{REFERENCE_IMAGES}}\"}")
+                .responseMapping("{\"job_id\":\"jobId\",\"status\":\"status\"}")
+                .pollResponseMapping("{}")
+                .isActive(true)
+                .healthStatus("HEALTHY")
+                .consecutiveFailures(0)
+                .build();
+
+        when(capRepo.findByModelIdAndCapabilityCodeAndIsActiveTrue("seedance_2.0", "i2v")).thenReturn(Optional.of(cap));
+        when(endpointRepo.findByDispatchGroupIdAndIsActiveTrueOrderByPriorityAsc(9L)).thenReturn(List.of(endpoint));
+        when(endpointRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        // Expect /v1/media/upload once, then /v1/jobs twice (second dispatch hits cache)
+        mockServer.expect(requestTo("https://api.jencastudio.com/v1/media/upload"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Authorization", "Bearer jenca_sk_test_123"))
+                .andRespond(withSuccess("{\"url\":\"https://api.jencastudio.com/media/uploads/12/staged.jpg\"}", MediaType.APPLICATION_JSON));
+
+        mockServer.expect(requestTo("https://api.jencastudio.com/v1/jobs"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("""
+                        {
+                          "model": "seedance_2.0",
+                          "prompt": "Product showcase",
+                          "mode": "i2v",
+                          "referenceImages": ["https://api.jencastudio.com/media/uploads/12/staged.jpg"]
+                        }
+                        """, true))
+                .andRespond(withSuccess("{\"jobId\":\"job_1\",\"status\":\"QUEUED\"}", MediaType.APPLICATION_JSON));
+
+        mockServer.expect(requestTo("https://api.jencastudio.com/v1/jobs"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("""
+                        {
+                          "model": "seedance_2.0",
+                          "prompt": "Product showcase",
+                          "mode": "i2v",
+                          "referenceImages": ["https://api.jencastudio.com/media/uploads/12/staged.jpg"]
+                        }
+                        """, true))
+                .andRespond(withSuccess("{\"jobId\":\"job_2\",\"status\":\"QUEUED\"}", MediaType.APPLICATION_JSON));
+
+        Map<String, Object> params = Map.of(
+                "MODEL", "seedance_2.0",
+                "PROMPT", "Product showcase",
+                "MODE", "i2v",
+                "REFERENCE_IMAGES", List.of("/api/uploads/c37bc608-product.jpg"),
+                "REFERENCE_IMAGE_URL", "/api/uploads/c37bc608-product.jpg"
+        );
+
+        UpstreamExecutionResult res1 = gateway.dispatchWithFallback("seedance_2.0", "i2v", params);
+        UpstreamExecutionResult res2 = gateway.dispatchWithFallback("seedance_2.0", "i2v", params);
+
+        assertTrue(res1.isSuccess());
+        assertTrue(res1.getRenderedRequestBody().contains("https://api.jencastudio.com/media/uploads/12/staged.jpg"));
+        assertTrue(res2.isSuccess());
+        mockServer.verify();
+    }
+
+    @Test
+    void resolvesRelativeReferenceImageToPublicBaseUrlDirectlyWithoutStagingUpload(@TempDir Path tempDir) throws Exception {
+        Path localImg = tempDir.resolve("c37bc608-product.jpg");
+        Files.write(localImg, new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 1, 2, 3});
+
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer mockServer = MockRestServiceServer.createServer(restTemplate);
+        UpstreamHttpUtil util = new UpstreamHttpUtil(restTemplate);
+
+        AiModelRepository modelRepo = mock(AiModelRepository.class);
+        AiCapabilityRepository capRepo = mock(AiCapabilityRepository.class);
+        AiUpstreamEndpointRepository endpointRepo = mock(AiUpstreamEndpointRepository.class);
+        AiModelPricingRepository pricingRepo = mock(AiModelPricingRepository.class);
+        AiGatewayServiceImpl gateway = new AiGatewayServiceImpl(modelRepo, capRepo, endpointRepo, pricingRepo, util);
+        gateway.setPublicMediaUrlResolver(new PublicMediaUrlResolver("https://api.leonixstudio.com", "/api", tempDir.toString()));
+
+        AiDispatchGroup group = AiDispatchGroup.builder().id(10L).groupCode("dg-seedance-prod").name("Seedance Prod").build();
+        AiModel model = AiModel.builder().id("seedance_2.0").name("Seedance 2.0").provider("jencastudio").serviceType("VIDEO").build();
+        AiCapability cap = AiCapability.builder().id(20L).model(model).capabilityCode("i2v").dispatchGroup(group).isActive(true).build();
+        AiUpstreamEndpoint endpoint = AiUpstreamEndpoint.builder()
+                .id(30L)
+                .dispatchGroup(group)
+                .name("Jenca Jobs Prod Node")
+                .priority(1)
+                .weight(100)
+                .httpMethod("POST")
+                .endpointUrl("https://api.jencastudio.com/v1/jobs")
+                .pollingUrlTemplate("https://api.jencastudio.com/v1/jobs/{{task_id}}")
+                .apiKeyEncrypted("jenca_sk_test_123")
+                .headersTemplate("{\"Authorization\":\"Bearer {{API_KEY}}\",\"Content-Type\":\"application/json\"}")
+                .requestBodyTemplate("{\"model\":\"{{MODEL}}\",\"prompt\":\"{{PROMPT}}\",\"mode\":\"{{MODE}}\",\"referenceImages\":\"{{REFERENCE_IMAGES}}\"}")
+                .responseMapping("{\"job_id\":\"jobId\",\"status\":\"status\"}")
+                .pollResponseMapping("{}")
+                .isActive(true)
+                .healthStatus("HEALTHY")
+                .consecutiveFailures(0)
+                .build();
+
+        when(capRepo.findByModelIdAndCapabilityCodeAndIsActiveTrue("seedance_2.0", "i2v")).thenReturn(Optional.of(cap));
+        when(endpointRepo.findByDispatchGroupIdAndIsActiveTrueOrderByPriorityAsc(10L)).thenReturn(List.of(endpoint));
+        when(endpointRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        mockServer.expect(requestTo("https://api.jencastudio.com/v1/jobs"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("""
+                        {
+                          "model": "seedance_2.0",
+                          "prompt": "Product showcase",
+                          "mode": "i2v",
+                          "referenceImages": ["https://api.leonixstudio.com/api/uploads/c37bc608-product.jpg"]
+                        }
+                        """, true))
+                .andRespond(withSuccess("{\"jobId\":\"job_prod_1\",\"status\":\"QUEUED\"}", MediaType.APPLICATION_JSON));
+
+        UpstreamExecutionResult res = gateway.dispatchWithFallback("seedance_2.0", "i2v", Map.of(
+                "MODEL", "seedance_2.0",
+                "PROMPT", "Product showcase",
+                "MODE", "i2v",
+                "REFERENCE_IMAGES", List.of("/api/uploads/c37bc608-product.jpg")
+        ));
+
+        assertTrue(res.isSuccess());
+        assertTrue(res.getRenderedRequestBody().contains("https://api.leonixstudio.com/api/uploads/c37bc608-product.jpg"));
         mockServer.verify();
     }
 }

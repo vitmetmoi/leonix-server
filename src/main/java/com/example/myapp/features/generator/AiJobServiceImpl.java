@@ -12,6 +12,7 @@ import com.example.myapp.features.gateway.dto.UpstreamExecutionResult;
 import com.example.myapp.features.generator.dto.*;
 import com.example.myapp.features.library.MediaAsset;
 import com.example.myapp.features.library.MediaAssetRepository;
+import com.example.myapp.features.upload.PublicMediaUrlResolver;
 import com.example.myapp.features.wallet.WalletService;
 import com.example.myapp.features.workspace.Project;
 import com.example.myapp.features.workspace.ProjectRepository;
@@ -50,6 +51,13 @@ public class AiJobServiceImpl implements AiJobService {
 
     @Autowired(required = false)
     private PlatformTransactionManager transactionManager;
+
+    @Autowired(required = false)
+    private PublicMediaUrlResolver publicMediaUrlResolver;
+
+    void setPublicMediaUrlResolver(PublicMediaUrlResolver publicMediaUrlResolver) {
+        this.publicMediaUrlResolver = publicMediaUrlResolver;
+    }
 
     private record PreparedJob(
             Long jobId,
@@ -669,10 +677,10 @@ public class AiJobServiceImpl implements AiJobService {
             clean.put("projectId", request.getProjectId());
         }
         if (request.getReferenceImages() != null && !request.getReferenceImages().isEmpty()) {
-            clean.put("referenceImages", request.getReferenceImages());
+            clean.put("referenceImages", resolvePublicMediaUrls(request.getReferenceImages()));
         }
         if (request.getDrivingVideoUrl() != null && !request.getDrivingVideoUrl().isBlank()) {
-            clean.put("drivingVideoUrl", request.getDrivingVideoUrl().trim());
+            clean.put("drivingVideoUrl", resolvePublicMediaUrl(request.getDrivingVideoUrl().trim()));
         }
         return RequestAuditService.toJson(clean);
     }
@@ -688,7 +696,7 @@ public class AiJobServiceImpl implements AiJobService {
             clean.put("projectId", request.getProjectId());
         }
         if (request.getReferenceImages() != null && !request.getReferenceImages().isEmpty()) {
-            clean.put("referenceImages", request.getReferenceImages());
+            clean.put("referenceImages", resolvePublicMediaUrls(request.getReferenceImages()));
         }
         return RequestAuditService.toJson(clean);
     }
@@ -744,9 +752,9 @@ public class AiJobServiceImpl implements AiJobService {
         String safeResolution = resolution != null ? resolution : "";
         String safeAspectRatio = aspectRatio != null ? aspectRatio : "1:1";
         String safeDuration = duration != null ? duration : "";
-        List<String> safeRefs = referenceImages != null ? referenceImages : Collections.emptyList();
+        List<String> safeRefs = resolvePublicMediaUrls(referenceImages);
         String firstRef = !safeRefs.isEmpty() ? safeRefs.get(0) : "";
-        String safeDrivingVideo = drivingVideoUrl != null ? drivingVideoUrl.trim() : "";
+        String safeDrivingVideo = drivingVideoUrl != null ? resolvePublicMediaUrl(drivingVideoUrl.trim()) : "";
 
         params.put("model", modelId);
         params.put("MODEL", modelId);
@@ -771,6 +779,30 @@ public class AiJobServiceImpl implements AiJobService {
         params.put("motionVideoUrl", safeDrivingVideo);
         params.put("MOTION_VIDEO_URL", safeDrivingVideo);
         return params;
+    }
+
+    private List<String> resolvePublicMediaUrls(List<String> urls) {
+        if (urls == null || urls.isEmpty()) {
+            return Collections.emptyList();
+        }
+        if (publicMediaUrlResolver != null) {
+            return publicMediaUrlResolver.toPublicUrls(urls);
+        }
+        List<String> clean = new ArrayList<>(urls.size());
+        for (String url : urls) {
+            if (url != null && !url.isBlank()) {
+                clean.add(url.trim());
+            }
+        }
+        return clean;
+    }
+
+    private String resolvePublicMediaUrl(String url) {
+        if (url == null || url.isBlank()) {
+            return "";
+        }
+        String trimmed = url.trim();
+        return publicMediaUrlResolver != null ? publicMediaUrlResolver.toPublicUrl(trimmed) : trimmed;
     }
 
     private Map<String, Object> buildVoiceDispatchParams(AiModel model, CreateVoiceJobRequest request) {
