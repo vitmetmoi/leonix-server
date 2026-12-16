@@ -455,7 +455,7 @@ public class SalesServiceImpl implements SalesService {
             SalesSceneDto sc = existingScenes.get(i);
             if ("DRAFT".equalsIgnoreCase(sc.getStatus())) {
                 sc.setVisualPrompt(conceptScenes.get(i).getVisualPrompt());
-                if (sc.getStillStatus() == null || "NONE".equalsIgnoreCase(sc.getStillStatus())) {
+                if (sc.getStillStatus() == null || "NONE".equalsIgnoreCase(sc.getStillStatus()) || "FAILED".equalsIgnoreCase(sc.getStillStatus())) {
                     sc.setStillPrompt(conceptScenes.get(i).getStillPrompt());
                 }
             }

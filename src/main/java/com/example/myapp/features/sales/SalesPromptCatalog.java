@@ -670,8 +670,11 @@ public final class SalesPromptCatalog {
                 .scenes(primaryScenes)
                 .build());
 
-        // Concept 2: Biến thể ưu tiên SP (golden_hour, product & label lock suffix)
-        String productFirstSuffix = " Hero product locked, clean unobstructed packaging label area reserved for a real logo in post, no on-screen text.";
+        // Concept 2: Biến thể ưu tiên SP (golden_hour)
+        boolean preserveLogoConcept = "preserve".equalsIgnoreCase(tvc.getLogoMode());
+        String productFirstSuffix = preserveLogoConcept
+                ? " Hero product locked, sharp product silhouette and surface details, no extra on-screen text."
+                : " Hero product locked, clean unobstructed packaging label area reserved for a real logo in post, no on-screen text.";
         List<SalesSceneDto> productFirstScenes = applyConceptToScenes(
                 baseScenes, req, tpl, product, style, tvc, perSceneSeconds, combinedRefs,
                 "golden_hour", productFirstSuffix
@@ -803,13 +806,13 @@ public final class SalesPromptCatalog {
         StringBuilder sb = new StringBuilder();
         sb.append("PRODUCT REFERENCE LOCK — HIGHEST PRIORITY: The real product pack for \"")
                 .append(product)
-                .append("\", upright, accurate geometry/materials/silhouette from the reference photo, ");
+                .append("\", upright, accurate geometry/materials/silhouette from the reference photo");
         if (preserveLogo) {
-            sb.append("preserving the exact printed brand logo, typography, and packaging graphics from the reference photo accurately.");
+            sb.append(". ");
         } else {
-            sb.append("front label area clean and unobstructed for a real logo composited in post, no drawn logo or wordmark.");
+            sb.append(", front label area clean and unobstructed for a real logo composited in post, no drawn logo or wordmark. ");
         }
-        sb.append(" ").append(perSceneSeconds).append("-second premium TVC, ")
+        sb.append(perSceneSeconds).append("-second premium TVC, ")
                 .append(singleMultiShot ? "single generation with multi-shot cuts inside one clip." : ("scene " + (sceneIndex + 1) + " of " + totalScenes + " in a continuous campaign."));
 
         if (!preserveLogo) {
@@ -836,24 +839,25 @@ public final class SalesPromptCatalog {
 
         String safeSuffix = environmentSuffix != null ? environmentSuffix : "";
         String constraintClause = preserveLogo
-                ? "preserve exact original product logo and packaging proportions, no extra on-screen text, stable product geometry, no deformation or flicker"
+                ? "no extra on-screen text, stable product geometry, no deformation or flicker"
                 : "clean unobstructed packaging label area reserved for a real logo in post, no on-screen text and no drawn logos, stable product geometry, no deformation or flicker";
         String packagingSentence = preserveLogo
-                ? "Keep original packaging branding crisp and faithful to the reference image."
-                : "Product packaging keeps a clean, unobstructed front label area; do not draw any logo, wordmark or brand lettering.";
+                ? ""
+                : " Product packaging keeps a clean, unobstructed front label area; do not draw any logo, wordmark or brand lettering.";
 
         String customAction = (scene.getVisualPrompt() != null
                 && !scene.getVisualPrompt().isBlank()
                 && !scene.getVisualPrompt().contains("PRODUCT REFERENCE LOCK"))
-                ? scene.getVisualPrompt().trim().replaceAll("[.]+$", "")
+                ? stripLogoLanguageIfPreserve(scene.getVisualPrompt().trim().replaceAll("[.]+$", ""), preserveLogo)
                 : null;
 
         if (singleMultiShot) {
             int[][] timings = computeShotTimings(perSceneSeconds, tpl.beats().size());
             for (int b = 0; b < tpl.beats().size(); b++) {
                 BeatSpec beat = tpl.beats().get(b);
-                String camDesc = beat.camera();
-                String actionDesc = beat.visual();
+                String camDesc = stripLogoLanguageIfPreserve(beat.camera(), preserveLogo);
+                String actionDesc = stripLogoLanguageIfPreserve(beat.visual(), preserveLogo);
+                String beatIntent = stripLogoLanguageIfPreserve(beat.beatIntent(), preserveLogo);
                 sb.append("\n\nShot ").append(b + 1)
                         .append(" (").append(timings[b][0]).append("s–").append(timings[b][1]).append("s, ")
                         .append(beat.phase()).append(", ")
@@ -865,13 +869,15 @@ public final class SalesPromptCatalog {
                         .append(actionDesc).append(". ")
                         .append("Constraints: ").append(constraintClause).append(". ")
                         .append("Environment: same world lock.").append(safeSuffix)
-                        .append(" Beat intent: ").append(beat.beatIntent()).append(". ")
+                        .append(" Beat intent: ").append(beatIntent).append(".")
                         .append(packagingSentence);
             }
         } else {
             BeatSpec beat = tpl.beats().get(Math.min(sceneIndex, tpl.beats().size() - 1));
-            String camDesc = isNotBlank(scene.getCameraDirection()) ? scene.getCameraDirection() : beat.camera();
-            String actionDesc = customAction != null ? customAction : beat.visual();
+            String rawCam = isNotBlank(scene.getCameraDirection()) ? scene.getCameraDirection() : beat.camera();
+            String camDesc = stripLogoLanguageIfPreserve(rawCam, preserveLogo);
+            String actionDesc = customAction != null ? customAction : stripLogoLanguageIfPreserve(beat.visual(), preserveLogo);
+            String beatIntent = stripLogoLanguageIfPreserve(beat.beatIntent(), preserveLogo);
             sb.append("\n\nShot ").append(sceneIndex + 1)
                     .append(" (0s–").append(perSceneSeconds).append("s, ")
                     .append(beat.phase()).append(", ")
@@ -883,19 +889,20 @@ public final class SalesPromptCatalog {
                     .append(actionDesc).append(". ")
                     .append("Constraints: ").append(constraintClause).append(". ")
                     .append("Environment: same world lock.").append(safeSuffix)
-                    .append(" Beat intent: ").append(beat.beatIntent()).append(". ")
+                    .append(" Beat intent: ").append(beatIntent).append(".")
                     .append(packagingSentence);
         }
 
-        sb.append("\n\nGlobal continuity: preserve product shape, label-area placement, colors, materials, and lead wardrobe across all shots. State only progresses (product opens / is used; never resets). Final ")
+        sb.append("\n\nGlobal continuity: preserve product shape, ")
+                .append(preserveLogo ? "colors, materials, and lead wardrobe across all shots. State only progresses (product opens / is used; never resets). Final " : "label-area placement, colors, materials, and lead wardrobe across all shots. State only progresses (product opens / is used; never resets). Final ")
                 .append(Math.max(0, perSceneSeconds - 2)).append("–").append(perSceneSeconds)
-                .append("s is a calm hold with ")
-                .append(preserveLogo ? "faithful product framing" : "a clean label area for the logo added in post")
+                .append("s is a calm hold")
+                .append(preserveLogo ? "" : " with a clean label area for the logo added in post")
                 .append(allowText ? "." : " — no burned-in text.")
-                .append(" Keep the product exactly as in the reference photos: same shape, proportions, colours and materials. ")
-                .append(preserveLogo
-                        ? "Preserve all real product packaging graphics cleanly."
-                        : "Leave the front label area clean and unobstructed; do not draw any logo, wordmark, emblem or brand text — the real logo is added in post.");
+                .append(" Keep the product exactly as in the reference photos: same shape, proportions, colours and materials.");
+        if (!preserveLogo) {
+            sb.append(" Leave the front label area clean and unobstructed; do not draw any logo, wordmark, emblem or brand text — the real logo is added in post.");
+        }
 
         String vo = nonBlankOrDefault(scene.getVoiceoverText(), "");
         if (!vo.isBlank()) {
@@ -933,10 +940,8 @@ public final class SalesPromptCatalog {
         }
         sb.append("Setting: ").append(world).append(". ");
         sb.append("Lighting family: ").append(lightingFamily).append(". ");
-        sb.append("Action: ").append(beat.visual()).append(". ");
-        if (preserveLogo) {
-            sb.append("Preserve exact printed product logo and packaging appearance from reference photo. ");
-        } else {
+        sb.append("Action: ").append(stripLogoLanguageIfPreserve(beat.visual(), preserveLogo)).append(". ");
+        if (!preserveLogo) {
             sb.append("Reserve clean unobstructed front label area on product pack, no drawn text or logos. ");
         }
         if (environmentSuffix != null && !environmentSuffix.isBlank()) {
@@ -1035,6 +1040,24 @@ public final class SalesPromptCatalog {
                     .build());
         }
         return scenes;
+    }
+
+    private static String stripLogoLanguageIfPreserve(String raw, boolean preserveLogo) {
+        if (!preserveLogo || raw == null || raw.isBlank()) {
+            return raw;
+        }
+        String cleaned = raw
+                .replace("with a clean label area for the logo added in post", "")
+                .replace("beside tidy setup with clean label area", "beside tidy setup")
+                .replace("with clean label area", "")
+                .replace("with clean label zone", "")
+                .replace(", clean label area,", ",")
+                .replace("clean label area", "")
+                .replace("cho logo / CTA overlay", "cho cảnh chốt CTA")
+                .replaceAll("\\s{2,}", " ")
+                .replaceAll("\\s+,", ",")
+                .trim();
+        return cleaned.isBlank() ? "static hero hold" : cleaned;
     }
 
     private static String extractFirstLine(String text) {

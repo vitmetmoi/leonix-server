@@ -560,4 +560,84 @@ class SalesServiceImplTest {
                         && req.getPrompt().contains("VOICE LOCK — DO NOT reinterpret")
         ));
     }
+
+    @Test
+    void updateTvcSettings_preserveLogoStripsAllProductLogoTextFromConceptsAndScenes() {
+        when(aiModelRepository.findById("xai/grok-imagine-video")).thenReturn(Optional.of(videoModel));
+        when(aiGatewayService.calculatePrice(eq("xai/grok-imagine-video"), anyString(), any(), any(), any()))
+                .thenReturn(BigDecimal.valueOf(700));
+        when(scriptConfigRepository.findByConfigKey("DEFAULT")).thenReturn(Optional.empty());
+        when(storyboardRepository.save(any(SalesStoryboard.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(walletService.getWalletResponse(user))
+                .thenReturn(WalletResponse.builder().available(BigDecimal.valueOf(10000)).build());
+
+        CreateSalesStoryboardRequest createReq = CreateSalesStoryboardRequest.builder()
+                .productName("Túi xách da bò")
+                .productImages(List.of("/api/uploads/bag.png"))
+                .sceneCount(1)
+                .templateId("hook-sp-benefit-cta")
+                .modelId("xai/grok-imagine-video")
+                .duration("10s")
+                .build();
+        SalesStoryboardResponse created = salesService.createStoryboard(user, createReq);
+
+        // Default ("placeholder") contains product label reserve instructions
+        assertTrue(created.getScenes().get(0).getVisualPrompt().contains("PRODUCT LABEL — RESERVE CLEAN SPACE"));
+
+        SalesStoryboard stored = SalesStoryboard.builder()
+                .id(12L)
+                .storyboardUuid(created.getStoryboardUuid())
+                .user(user)
+                .productName("Túi xách da bò")
+                .productImagesJson("[\"/api/uploads/bag.png\"]")
+                .contextImagesJson("[]")
+                .scriptStyle("ugc-review")
+                .templateId("hook-sp-benefit-cta")
+                .sceneCount(1)
+                .voiceId("nu-mien-bac")
+                .videoModelId("xai/grok-imagine-video")
+                .duration("10s")
+                .aspectRatio("9:16")
+                .selectedConceptId("concept-primary")
+                .scenesJson("[{\"sceneNumber\":1,\"title\":\"Single 10s\",\"visualPrompt\":\"draft\",\"stillStatus\":\"NONE\",\"status\":\"DRAFT\",\"progress\":0}]")
+                .tvcSettingsJson("{\"logoMode\":\"placeholder\",\"keepCharacterConsistent\":true}")
+                .status("DRAFT")
+                .build();
+
+        when(storyboardRepository.findByStoryboardUuidAndUserId(created.getStoryboardUuid(), 10L))
+                .thenReturn(Optional.of(stored));
+
+        SalesStoryboardResponse updated = salesService.updateTvcSettings(
+                user,
+                created.getStoryboardUuid(),
+                SalesTvcSettingsDto.builder().logoMode("preserve").build()
+        );
+
+        assertEquals("preserve", updated.getTvcSettings().getLogoMode());
+        List<String> allPrompts = new java.util.ArrayList<>();
+        allPrompts.add(updated.getScenes().get(0).getVisualPrompt());
+        allPrompts.add(updated.getScenes().get(0).getStillPrompt());
+        for (SalesConceptDto c : updated.getConcepts()) {
+            allPrompts.add(c.getConceptPromptPreview());
+            if (c.getScenes() != null && !c.getScenes().isEmpty()) {
+                allPrompts.add(c.getScenes().get(0).getVisualPrompt());
+                allPrompts.add(c.getScenes().get(0).getStillPrompt());
+            }
+        }
+
+        for (String p : allPrompts) {
+            assertNotNull(p);
+            String lower = p.toLowerCase(java.util.Locale.ROOT);
+            assertFalse(lower.contains("product label — reserve clean space"), "Should remove label reserve: " + p);
+            assertFalse(lower.contains("front label area"), "Should remove front label area: " + p);
+            assertFalse(lower.contains("clean label area"), "Should remove clean label area: " + p);
+            assertFalse(lower.contains("composited in post"), "Should remove post composite text: " + p);
+            assertFalse(lower.contains("wordmark"), "Should remove wordmark text: " + p);
+            assertFalse(lower.contains("printed brand logo"), "Should remove printed brand logo text: " + p);
+            assertFalse(lower.contains("original product logo"), "Should remove original product logo text: " + p);
+            assertFalse(lower.contains("packaging graphics"), "Should remove packaging graphics text: " + p);
+            assertFalse(lower.contains("logo / cta"), "Should remove logo/CTA text: " + p);
+        }
+        assertTrue(updated.getScenes().get(0).getVisualPrompt().contains("PRODUCT REFERENCE LOCK — HIGHEST PRIORITY"));
+    }
 }
