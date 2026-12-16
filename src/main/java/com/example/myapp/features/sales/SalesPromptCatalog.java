@@ -519,7 +519,7 @@ public final class SalesPromptCatalog {
                 .keepCharacterConsistent(true)
                 .characterDesc(defaultChar)
                 .worldDesc(tpl.defaultWorld())
-                .productAnchor(product + ", upright pack, accurate geometry and materials from reference photo")
+                .productAnchor("upright, accurate geometry/materials/silhouette from the reference photo")
                 .logoMode("placeholder")
                 .logoPosition("bottom-right")
                 .logoWidthPct(16)
@@ -795,17 +795,15 @@ public final class SalesPromptCatalog {
 
         String identity = nonBlankOrDefault(tvc.getCharacterDesc(), "East Asian woman, late 20s, long dark hair, dewy skin, soft white blouse");
         String world = nonBlankOrDefault(tvc.getWorldDesc(), tpl.defaultWorld());
-        String anchor = nonBlankOrDefault(tvc.getProductAnchor(), product + ", upright, accurate geometry/materials/silhouette from the reference photo");
-        String cameraGrammar = "natural".equals(lightingFamily)
-                ? "fast energetic handheld push-in and tight detail cuts"
-                : tpl.cameraGrammar();
+        String rawAnchor = nonBlankOrDefault(tvc.getProductAnchor(), "upright, accurate geometry/materials/silhouette from the reference photo")
+                .replaceAll("[.;]+$", "")
+                .trim();
+        String cameraGrammar = tpl.cameraGrammar();
 
         StringBuilder sb = new StringBuilder();
         sb.append("PRODUCT REFERENCE LOCK — HIGHEST PRIORITY: The real product pack for \"")
                 .append(product)
-                .append("\", ")
-                .append(anchor)
-                .append(", ");
+                .append("\", upright, accurate geometry/materials/silhouette from the reference photo, ");
         if (preserveLogo) {
             sb.append("preserving the exact printed brand logo, typography, and packaging graphics from the reference photo accurately.");
         } else {
@@ -828,6 +826,9 @@ public final class SalesPromptCatalog {
         }
         sb.append("\n\nWORLD LOCK (one palette / lighting / location family): ").append(world);
         sb.append("\n\nIdea: ").append(product).append(" [").append(style).append("]");
+        if (!rawAnchor.isBlank() && !rawAnchor.equalsIgnoreCase("upright, accurate geometry/materials/silhouette from the reference photo")) {
+            sb.append(" — ").append(rawAnchor).append(".");
+        }
         sb.append("\n\nPrimary camera grammar: ").append(cameraGrammar)
                 .append(". Lighting family: ").append(lightingFamily)
                 .append(" (do not jump neon→golden→volumetric). Style: commercial grade.");
@@ -841,16 +842,18 @@ public final class SalesPromptCatalog {
                 ? "Keep original packaging branding crisp and faithful to the reference image."
                 : "Product packaging keeps a clean, unobstructed front label area; do not draw any logo, wordmark or brand lettering.";
 
+        String customAction = (scene.getVisualPrompt() != null
+                && !scene.getVisualPrompt().isBlank()
+                && !scene.getVisualPrompt().contains("PRODUCT REFERENCE LOCK"))
+                ? scene.getVisualPrompt().trim().replaceAll("[.]+$", "")
+                : null;
+
         if (singleMultiShot) {
             int[][] timings = computeShotTimings(perSceneSeconds, tpl.beats().size());
             for (int b = 0; b < tpl.beats().size(); b++) {
                 BeatSpec beat = tpl.beats().get(b);
-                String camDesc = "natural".equals(lightingFamily)
-                        ? ("handheld " + beat.camera())
-                        : beat.camera();
-                String actionDesc = (b == 1 && isNotBlank(scene.getVisualPrompt()))
-                        ? scene.getVisualPrompt().trim()
-                        : beat.visual();
+                String camDesc = beat.camera();
+                String actionDesc = beat.visual();
                 sb.append("\n\nShot ").append(b + 1)
                         .append(" (").append(timings[b][0]).append("s–").append(timings[b][1]).append("s, ")
                         .append(beat.phase()).append(", ")
@@ -868,7 +871,7 @@ public final class SalesPromptCatalog {
         } else {
             BeatSpec beat = tpl.beats().get(Math.min(sceneIndex, tpl.beats().size() - 1));
             String camDesc = isNotBlank(scene.getCameraDirection()) ? scene.getCameraDirection() : beat.camera();
-            String actionDesc = isNotBlank(scene.getVisualPrompt()) ? scene.getVisualPrompt().trim() : beat.visual();
+            String actionDesc = customAction != null ? customAction : beat.visual();
             sb.append("\n\nShot ").append(sceneIndex + 1)
                     .append(" (0s–").append(perSceneSeconds).append("s, ")
                     .append(beat.phase()).append(", ")
@@ -884,10 +887,15 @@ public final class SalesPromptCatalog {
                     .append(packagingSentence);
         }
 
-        sb.append("\n\nGlobal continuity: preserve product shape, label-area placement, colors, materials, and lead wardrobe across all shots. State only progresses (product opens / is used; never resets). Final hold with ")
+        sb.append("\n\nGlobal continuity: preserve product shape, label-area placement, colors, materials, and lead wardrobe across all shots. State only progresses (product opens / is used; never resets). Final ")
+                .append(Math.max(0, perSceneSeconds - 2)).append("–").append(perSceneSeconds)
+                .append("s is a calm hold with ")
                 .append(preserveLogo ? "faithful product framing" : "a clean label area for the logo added in post")
                 .append(allowText ? "." : " — no burned-in text.")
-                .append(" Keep the product exactly as in the reference photos: same shape, proportions, colours and materials.");
+                .append(" Keep the product exactly as in the reference photos: same shape, proportions, colours and materials. ")
+                .append(preserveLogo
+                        ? "Preserve all real product packaging graphics cleanly."
+                        : "Leave the front label area clean and unobstructed; do not draw any logo, wordmark, emblem or brand text — the real logo is added in post.");
 
         String vo = nonBlankOrDefault(scene.getVoiceoverText(), "");
         if (!vo.isBlank()) {

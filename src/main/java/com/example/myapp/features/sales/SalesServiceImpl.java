@@ -1407,21 +1407,26 @@ public class SalesServiceImpl implements SalesService {
         String baseVisual = (scene.getVisualPrompt() != null && !scene.getVisualPrompt().isBlank())
                 ? scene.getVisualPrompt().trim()
                 : ("Commercial video showcasing " + entity.getProductName());
-        sb.append(truncate(baseVisual, 820));
 
-        if (scene.getCameraDirection() != null && !scene.getCameraDirection().isBlank()
-                && !baseVisual.toLowerCase(Locale.ROOT).contains("camera:")) {
-            sb.append(" Camera: ").append(truncate(scene.getCameraDirection().trim(), 100)).append(".");
+        boolean isStructuredConceptPrompt = baseVisual.contains("PRODUCT REFERENCE LOCK")
+                || baseVisual.contains("Shot 1 (");
+        sb.append(truncate(baseVisual, 8000));
+
+        if (!isStructuredConceptPrompt) {
+            if (scene.getCameraDirection() != null && !scene.getCameraDirection().isBlank()
+                    && !baseVisual.toLowerCase(Locale.ROOT).contains("camera:")) {
+                sb.append(" Camera: ").append(truncate(scene.getCameraDirection().trim(), 160)).append(".");
+            }
+            if (scene.getVoiceoverText() != null && !scene.getVoiceoverText().isBlank()
+                    && !baseVisual.contains("Native dialogue / lip-sync:")) {
+                sb.append(" Voice (")
+                        .append(SalesPromptCatalog.resolveVoiceLabel(entity.getVoiceId()))
+                        .append("): \"")
+                        .append(truncate(scene.getVoiceoverText().trim(), 400))
+                        .append("\".");
+            }
         }
-        if (scene.getVoiceoverText() != null && !scene.getVoiceoverText().isBlank()
-                && !baseVisual.contains("Native dialogue / lip-sync:")) {
-            sb.append(" Voice (")
-                    .append(SalesPromptCatalog.resolveVoiceLabel(entity.getVoiceId()))
-                    .append("): \"")
-                    .append(truncate(scene.getVoiceoverText().trim(), 200))
-                    .append("\".");
-        }
-        return truncate(sb.toString(), 980);
+        return truncate(sb.toString(), 8000);
     }
 
     private List<String> buildTvcReferenceList(SalesStoryboard entity, SalesTvcSettingsDto tvc) {

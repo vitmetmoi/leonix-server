@@ -501,4 +501,63 @@ class SalesServiceImplTest {
         assertEquals("COMPLETED", res.getScenes().get(0).getStillStatus());
         assertEquals("/uploads/media/still_ok.png", res.getScenes().get(0).getStillImageUrl());
     }
+
+    @Test
+    void renderStoryboard_preservesFullStructuredConceptPromptWithout820CharTruncation() {
+        when(aiModelRepository.findById("xai/grok-imagine-video")).thenReturn(Optional.of(videoModel));
+        when(aiGatewayService.calculatePrice(eq("xai/grok-imagine-video"), anyString(), any(), any(), any()))
+                .thenReturn(BigDecimal.valueOf(700));
+        when(scriptConfigRepository.findByConfigKey("DEFAULT")).thenReturn(Optional.empty());
+        when(storyboardRepository.save(any(SalesStoryboard.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(walletService.getWalletResponse(user))
+                .thenReturn(WalletResponse.builder().available(BigDecimal.valueOf(10000)).build());
+
+        CreateSalesStoryboardRequest createReq = CreateSalesStoryboardRequest.builder()
+                .productName("Túi xách da bò")
+                .productImages(List.of("/api/uploads/bag.png"))
+                .sceneCount(1)
+                .templateId("hook-sp-benefit-cta")
+                .modelId("xai/grok-imagine-video")
+                .duration("10s")
+                .build();
+        SalesStoryboardResponse created = salesService.createStoryboard(user, createReq);
+        String fullConceptPrompt = created.getScenes().get(0).getVisualPrompt();
+        assertTrue(fullConceptPrompt.length() > 2500);
+
+        SalesStoryboard stored = SalesStoryboard.builder()
+                .id(11L)
+                .storyboardUuid(created.getStoryboardUuid())
+                .user(user)
+                .productName("Túi xách da bò")
+                .productImagesJson("[\"/api/uploads/bag.png\"]")
+                .contextImagesJson("[]")
+                .scriptStyle("ugc-review")
+                .templateId("hook-sp-benefit-cta")
+                .sceneCount(1)
+                .voiceId("nu-mien-bac")
+                .videoModelId("xai/grok-imagine-video")
+                .duration("10s")
+                .scenesJson("[{\"sceneNumber\":1,\"title\":\"Single 10s\",\"visualPrompt\":"
+                        + "\"" + fullConceptPrompt.replace("\"", "\\\"").replace("\n", "\\n") + "\""
+                        + ",\"voiceoverText\":\"Thử ngay\",\"status\":\"DRAFT\",\"progress\":0}]")
+                .status("DRAFT")
+                .build();
+
+        when(storyboardRepository.findByStoryboardUuidAndUserId(created.getStoryboardUuid(), 10L))
+                .thenReturn(Optional.of(stored));
+        when(aiJobService.createVideoJob(eq(user), any())).thenReturn(
+                AiJobResponse.builder().jobUuid("vid_full1").status("PROCESSING").progress(25).build()
+        );
+
+        salesService.renderStoryboard(user, created.getStoryboardUuid(), new RenderSalesStoryboardRequest());
+
+        verify(aiJobService).createVideoJob(eq(user), argThat(req ->
+                req.getPrompt().length() > 2500
+                        && req.getPrompt().contains("IDENTITY LOCK")
+                        && req.getPrompt().contains("Shot 1 (0s–2s")
+                        && req.getPrompt().contains("Shot 4 (8s–10s")
+                        && req.getPrompt().contains("Global continuity:")
+                        && req.getPrompt().contains("VOICE LOCK — DO NOT reinterpret")
+        ));
+    }
 }
