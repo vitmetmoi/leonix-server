@@ -79,6 +79,7 @@ public class AiJobServiceImpl implements AiJobService {
 
     @Override
     public AiJobResponse createVideoJob(User user, CreateVideoJobRequest request) {
+        validateReferenceMediaUrls(request.getReferenceImages(), request.getDrivingVideoUrl());
         String jobUuid = "job_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         String requestEndpoint = RequestAuditService.resolveCurrentRequestEndpoint();
         log.info("Creating video job {} for user {}", jobUuid, user.getEmail());
@@ -181,6 +182,7 @@ public class AiJobServiceImpl implements AiJobService {
 
     @Override
     public AiJobResponse createImageJob(User user, CreateImageJobRequest request) {
+        validateReferenceMediaUrls(request.getReferenceImages(), null);
         String jobUuid = "job_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         String requestEndpoint = RequestAuditService.resolveCurrentRequestEndpoint();
         log.info("Creating image job {} for user {}", jobUuid, user.getEmail());
@@ -808,6 +810,23 @@ public class AiJobServiceImpl implements AiJobService {
         }
         String trimmed = url.trim();
         return publicMediaUrlResolver != null ? publicMediaUrlResolver.toPublicUrl(trimmed) : trimmed;
+    }
+
+    private void validateReferenceMediaUrls(List<String> referenceImages, String drivingVideoUrl) {
+        if (referenceImages != null) {
+            for (String url : referenceImages) {
+                if (url != null && url.trim().toLowerCase(Locale.ROOT).startsWith("blob:")) {
+                    throw new IllegalArgumentException(
+                            "Ảnh tham chiếu dạng blob: chưa được tải lên máy chủ. Vui lòng chờ tải ảnh xong hoặc chọn lại ảnh."
+                    );
+                }
+            }
+        }
+        if (drivingVideoUrl != null && drivingVideoUrl.trim().toLowerCase(Locale.ROOT).startsWith("blob:")) {
+            throw new IllegalArgumentException(
+                    "Video tham chiếu dạng blob: chưa được tải lên máy chủ. Vui lòng tải video lên trước khi gửi."
+            );
+        }
     }
 
     private Map<String, Object> buildVoiceDispatchParams(AiModel model, CreateVoiceJobRequest request) {

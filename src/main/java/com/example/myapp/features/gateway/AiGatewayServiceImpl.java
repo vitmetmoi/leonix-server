@@ -225,11 +225,15 @@ public class AiGatewayServiceImpl implements AiGatewayService {
                 Map<String, Object> effectiveParams = resolveUpstreamMediaParams(upstream, interpolatedUrl, params);
                 lastAttempted = upstream;
                 lastEndpointUrl = interpolatedUrl;
-                lastRenderedBody = upstreamHttpUtil.renderRequestBody(upstream, effectiveParams);
+                lastRenderedBody = injectMediaFieldsIfMissing(
+                        upstream,
+                        upstreamHttpUtil.renderRequestBody(upstream, effectiveParams),
+                        effectiveParams
+                );
                 lastRawResponse = null;
 
                 // Execute the real upstream call and interpret its response
-                JsonNode respRoot = upstreamHttpUtil.executeCall(upstream, effectiveParams);
+                JsonNode respRoot = upstreamHttpUtil.executeCallWithRenderedBody(upstream, effectiveParams, lastRenderedBody);
                 String dispatchRawResponse = (respRoot != null && !respRoot.isNull()) ? respRoot.toString() : null;
                 String workerTaskId = upstreamHttpUtil.resolveMapping(upstream, respRoot, "job_id");
                 String status = upstreamHttpUtil.resolveMapping(upstream, respRoot, "status");
@@ -622,6 +626,71 @@ public class AiGatewayServiceImpl implements AiGatewayService {
         } catch (Exception ignored) {
         }
         return "reference.png";
+    }
+
+    /**
+     * When a node explicitly configures {@code mediaUploadUrl} (separate reference upload)
+     * and the node's JSON request body template forgot {@code referenceImages}/{@code mode},
+     * inject the uploaded URLs and effective mode so upstream providers do not silently drop refs.
+     */
+    private String injectMediaFieldsIfMissing(
+            AiUpstreamEndpoint upstream,
+            String renderedBody,
+            Map<String, Object> params
+    ) {
+        if (upstream.getMediaUploadUrl() == null || upstream.getMediaUploadUrl().isBlank()
+                || renderedBody == null || renderedBody.isBlank() || params == null) {
+            return renderedBody;
+        }
+        String trimmed = renderedBody.trim();
+        if (!trimmed.startsWith("{")) {
+            return renderedBody;
+        }
+        List<String> refs = extractStringListParam(params, "referenceImages", "REFERENCE_IMAGES");
+        List<String> videos = extractStringListParam(params, "referenceVideos", "REFERENCE_VIDEOS");
+        if (refs.isEmpty() && videos.isEmpty()) {
+            return renderedBody;
+        }
+        try {
+            JsonNode parsed = MAPPER.readTree(trimmed);
+            if (!(parsed instanceof com.fasterxml.jackson.databind.node.ObjectNode obj)) {
+                return renderedBody;
+            }
+            boolean modified = false;
+            boolean addedRefsOrVideos = false;
+            if (!refs.isEmpty() && !obj.has("referenceImages") && !obj.has("reference_images")) {
+                var arr = obj.putArray("referenceImages");
+                for (String ref : refs) {
+                    arr.add(ref);
+                }
+                modified = true;
+                addedRefsOrVideos = true;
+            }
+            if (!videos.isEmpty() && !obj.has("referenceVideos") && !obj.has("reference_videos")) {
+                var arr = obj.putArray("referenceVideos");
+                for (String v : videos) {
+                    arr.add(v);
+                }
+                modified = true;
+                addedRefsOrVideos = true;
+            }
+            if (addedRefsOrVideos && !obj.has("mode")) {
+                String modeVal = extractFirstNonBlankParam(params, "mode", "MODE");
+                String effectiveMode;
+                if (!videos.isEmpty() && !refs.isEmpty()) {
+                    effectiveMode = "motion";
+                } else if (refs.size() >= 2 && ("i2v".equalsIgnoreCase(modeVal) || modeVal == null)) {
+                    effectiveMode = "r2v";
+                } else {
+                    effectiveMode = (modeVal != null && !modeVal.isBlank()) ? modeVal : "i2v";
+                }
+                obj.put("mode", effectiveMode);
+                modified = true;
+            }
+            return modified ? MAPPER.writeValueAsString(obj) : renderedBody;
+        } catch (Exception ex) {
+            return renderedBody;
+        }
     }
 
     private String deriveMediaUploadUrl(String endpointUrl) {

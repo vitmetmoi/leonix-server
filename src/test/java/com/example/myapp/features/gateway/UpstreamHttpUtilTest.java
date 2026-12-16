@@ -638,4 +638,84 @@ class UpstreamHttpUtilTest {
         assertTrue(res.isSuccess());
         mockServer.verify();
     }
+
+    @Test
+    void injectsUploadedReferenceImagesAndModeIntoCustomTemplateWhenMediaUploadUrlConfigured(@TempDir Path tempDir) throws Exception {
+        Path localImg = tempDir.resolve("bag.jpg");
+        Files.write(localImg, new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 9, 8, 7});
+
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer mockServer = MockRestServiceServer.createServer(restTemplate);
+        UpstreamHttpUtil util = new UpstreamHttpUtil(restTemplate);
+
+        AiModelRepository modelRepo = mock(AiModelRepository.class);
+        AiCapabilityRepository capRepo = mock(AiCapabilityRepository.class);
+        AiUpstreamEndpointRepository endpointRepo = mock(AiUpstreamEndpointRepository.class);
+        AiModelPricingRepository pricingRepo = mock(AiModelPricingRepository.class);
+        AiGatewayServiceImpl gateway = new AiGatewayServiceImpl(modelRepo, capRepo, endpointRepo, pricingRepo, util);
+        gateway.setPublicMediaUrlResolver(new PublicMediaUrlResolver("https://api.leonixstudio.com", "/api", tempDir.toString()));
+
+        AiDispatchGroup group = AiDispatchGroup.builder().id(13L).groupCode("dg-grok-video").name("Grok Video").build();
+        AiModel model = AiModel.builder().id("xai/grok-imagine-video").name("Grok Video").provider("xai").serviceType("VIDEO").build();
+        AiCapability cap = AiCapability.builder().id(23L).model(model).capabilityCode("i2v").dispatchGroup(group).isActive(true).build();
+        // Deliberately omit {{REFERENCE_IMAGES}} and {{MODE}} in template (exact user custom template case)
+        AiUpstreamEndpoint endpoint = AiUpstreamEndpoint.builder()
+                .id(33L)
+                .dispatchGroup(group)
+                .name("Custom cURL / HTTP Upstream Node")
+                .priority(1)
+                .weight(100)
+                .httpMethod("POST")
+                .endpointUrl("https://api.jencastudio.com/v1/jobs")
+                .pollingUrlTemplate("https://api.jencastudio.com/v1/jobs/{task_id}")
+                .mediaUploadUrl("https://api.jencastudio.com/v1/media/upload")
+                .apiKeyEncrypted("jenca_sk_test_123")
+                .headersTemplate("{\"Authorization\":\"Bearer {{API_KEY}}\",\"Content-Type\":\"application/json\"}")
+                .requestBodyTemplate("{\"prompt\":\"{{PROMPT}}\",\"model\":\"{{model}}\",\"duration\":\"{{DURATION}}\",\"aspect_ratio\":\"{{ASPECT_RATIO}}\"}")
+                .responseMapping("{\"job_id\":\"jobId\"}")
+                .pollResponseMapping("{}")
+                .isActive(true)
+                .healthStatus("HEALTHY")
+                .consecutiveFailures(0)
+                .build();
+
+        when(capRepo.findByModelIdAndCapabilityCodeAndIsActiveTrue("xai/grok-imagine-video", "i2v")).thenReturn(Optional.of(cap));
+        when(endpointRepo.findByDispatchGroupIdAndIsActiveTrueOrderByPriorityAsc(13L)).thenReturn(List.of(endpoint));
+        when(endpointRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        mockServer.expect(requestTo("https://api.jencastudio.com/v1/media/upload"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Authorization", "Bearer jenca_sk_test_123"))
+                .andRespond(withSuccess("{\"url\":\"https://api.jencastudio.com/media/uploads/12/bag.jpg\"}", MediaType.APPLICATION_JSON));
+
+        mockServer.expect(requestTo("https://api.jencastudio.com/v1/jobs"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("""
+                        {
+                          "prompt": "đổi màu túi sách này",
+                          "model": "xai/grok-imagine-video",
+                          "duration": "5s",
+                          "aspect_ratio": "16:9",
+                          "mode": "i2v",
+                          "referenceImages": ["https://api.jencastudio.com/media/uploads/12/bag.jpg"]
+                        }
+                        """, true))
+                .andRespond(withSuccess("{\"jobId\":\"5823\"}", MediaType.APPLICATION_JSON));
+
+        UpstreamExecutionResult res = gateway.dispatchWithFallback("xai/grok-imagine-video", "i2v", Map.of(
+                "MODEL", "xai/grok-imagine-video",
+                "model", "xai/grok-imagine-video",
+                "PROMPT", "đổi màu túi sách này",
+                "MODE", "i2v",
+                "mode", "i2v",
+                "DURATION", "5s",
+                "ASPECT_RATIO", "16:9",
+                "REFERENCE_IMAGES", List.of("/api/uploads/bag.jpg")
+        ));
+
+        assertTrue(res.isSuccess());
+        assertTrue(res.getRenderedRequestBody().contains("https://api.jencastudio.com/media/uploads/12/bag.jpg"));
+        assertTrue(res.getRenderedRequestBody().contains("\"mode\":\"i2v\""));
+        mockServer.verify();
+    }
 }

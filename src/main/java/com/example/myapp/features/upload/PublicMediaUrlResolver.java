@@ -61,7 +61,7 @@ public class PublicMediaUrlResolver {
         }
         String trimmed = rawUrl.trim();
         String lower = trimmed.toLowerCase(Locale.ROOT);
-        if (lower.startsWith("data:")) {
+        if (lower.startsWith("data:") || lower.startsWith("blob:")) {
             return trimmed;
         }
 

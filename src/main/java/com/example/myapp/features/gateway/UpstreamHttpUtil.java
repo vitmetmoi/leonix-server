@@ -51,11 +51,18 @@ public class UpstreamHttpUtil {
      * before any HTTP response is received, and throws otherwise so caller can fail over cleanly.
      */
     public JsonNode executeCall(AiUpstreamEndpoint endpoint, Map<String, Object> params) {
+        return executeCallWithRenderedBody(endpoint, params, renderRequestBody(endpoint, params));
+    }
+
+    public JsonNode executeCallWithRenderedBody(
+            AiUpstreamEndpoint endpoint,
+            Map<String, Object> params,
+            String renderedBody
+    ) {
         String url = resolveTemplate(endpoint.getEndpointUrl(), params);
         HttpHeaders headers = buildHeaders(endpoint, params);
-        String body = renderRequestBody(endpoint, params);
 
-        HttpEntity<String> entity = new HttpEntity<>(body, headers);
+        HttpEntity<String> entity = new HttpEntity<>(renderedBody, headers);
         HttpMethod method = HttpMethod.valueOf(endpoint.getHttpMethod() != null ? endpoint.getHttpMethod().toUpperCase() : "POST");
 
         ResponseEntity<String> resp = exchangeWithTransientRetry(endpoint.getName(), url, method, entity);

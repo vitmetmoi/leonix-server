@@ -40,6 +40,11 @@ class PublicMediaUrlResolverTest {
                 "https://api.jencastudio.com/media/uploads/12/6b1e.png",
                 resolver.toPublicUrl("https://api.jencastudio.com/media/uploads/12/6b1e.png")
         );
+        // Never prepend base origin onto browser blob: or data: URIs
+        assertEquals(
+                "blob:https://leonixstudio.com/e64ff435-495e-451d-9d0b-13d4e17dd116",
+                resolver.toPublicUrl("blob:https://leonixstudio.com/e64ff435-495e-451d-9d0b-13d4e17dd116")
+        );
         // Upgrades localhost URL when explicit public domain is configured
         assertEquals(
                 "https://api.leonixstudio.com/api/uploads/c37bc.jpg",
