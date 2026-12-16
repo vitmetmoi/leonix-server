@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -26,6 +27,8 @@ public interface AiJobRepository extends JpaRepository<AiJob, Long> {
     );
 
     List<AiJob> findByJobUuidInAndUserId(List<String> jobUuids, Long userId);
+
+    List<AiJob> findByJobUuidIn(Collection<String> jobUuids);
 
     List<AiJob> findByStatusInAndWorkerTaskIdIsNotNull(List<String> statuses);
 

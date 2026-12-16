@@ -51,7 +51,16 @@ public class AiJobServiceImpl implements AiJobService {
     @Autowired(required = false)
     private PlatformTransactionManager transactionManager;
 
-    private record PreparedJob(Long jobId, String jobUuid, String modelId, BigDecimal cost, Map<String, Object> dispatchParams, Long projectId) {}
+    private record PreparedJob(
+            Long jobId,
+            String jobUuid,
+            String modelId,
+            BigDecimal cost,
+            Map<String, Object> dispatchParams,
+            String requestEndpoint,
+            String cleanRequestParamsJson,
+            Long projectId
+    ) {}
 
     private <T> T inTx(java.util.function.Supplier<T> action) {
         if (transactionManager == null) {
@@ -63,6 +72,7 @@ public class AiJobServiceImpl implements AiJobService {
     @Override
     public AiJobResponse createVideoJob(User user, CreateVideoJobRequest request) {
         String jobUuid = "job_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        String requestEndpoint = RequestAuditService.resolveCurrentRequestEndpoint();
         log.info("Creating video job {} for user {}", jobUuid, user.getEmail());
 
         PreparedJob prepared = inTx(() -> {
@@ -73,6 +83,7 @@ public class AiJobServiceImpl implements AiJobService {
 
             reserveCreditsSafely(user, cost, jobUuid, model, "VIDEO");
 
+            String cleanRequestParamsJson = buildCleanVideoParamsJson(model.getId(), request);
             AiJob job = AiJob.builder()
                     .jobUuid(jobUuid)
                     .user(user)
@@ -84,6 +95,8 @@ public class AiJobServiceImpl implements AiJobService {
                     .negativePrompt(request.getNegativePrompt())
                     .params(String.format("{\"duration\":\"%s\",\"resolution\":\"%s\",\"aspectRatio\":\"%s\"}",
                             request.getDuration(), request.getResolution(), request.getAspectRatio()))
+                    .requestEndpoint(RequestAuditService.truncate(requestEndpoint, 500))
+                    .requestParams(RequestAuditService.truncateLarge(cleanRequestParamsJson))
                     .status("PROCESSING")
                     .progress(25)
                     .costCredits(cost)
@@ -117,7 +130,16 @@ public class AiJobServiceImpl implements AiJobService {
                     request.getReferenceImages(),
                     request.getDrivingVideoUrl()
             );
-            return new PreparedJob(savedJob.getId(), jobUuid, model.getId(), cost, dispatchParams, project != null ? project.getId() : null);
+            return new PreparedJob(
+                    savedJob.getId(),
+                    jobUuid,
+                    model.getId(),
+                    cost,
+                    dispatchParams,
+                    requestEndpoint,
+                    cleanRequestParamsJson,
+                    project != null ? project.getId() : null
+            );
         });
 
         UpstreamExecutionResult dispatchResult = dispatchSafely(prepared, request.getMode(), user);
@@ -128,11 +150,10 @@ public class AiJobServiceImpl implements AiJobService {
             Project project = getProjectIfPresent(prepared.projectId(), user);
 
             if (!dispatchResult.isSuccess()) {
-                return handleDispatchFailure(savedJob, user, prepared.cost(), prepared.dispatchParams(), dispatchResult);
+                return handleDispatchFailure(savedJob, user, prepared, dispatchResult);
             }
 
-            savedJob.setWorkerTaskId(dispatchResult.getWorkerTaskId());
-            savedJob.setUpstreamEndpointId(dispatchResult.getUpstreamEndpointId());
+            applyDispatchAuditMetadata(savedJob, prepared, dispatchResult);
 
             if (dispatchResult.isAsynchronous()) {
                 savedJob.setStatus("PROCESSING");
@@ -153,6 +174,7 @@ public class AiJobServiceImpl implements AiJobService {
     @Override
     public AiJobResponse createImageJob(User user, CreateImageJobRequest request) {
         String jobUuid = "job_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        String requestEndpoint = RequestAuditService.resolveCurrentRequestEndpoint();
         log.info("Creating image job {} for user {}", jobUuid, user.getEmail());
 
         PreparedJob prepared = inTx(() -> {
@@ -163,6 +185,7 @@ public class AiJobServiceImpl implements AiJobService {
 
             reserveCreditsSafely(user, cost, jobUuid, model, "IMAGE");
 
+            String cleanRequestParamsJson = buildCleanImageParamsJson(model.getId(), request);
             AiJob job = AiJob.builder()
                     .jobUuid(jobUuid)
                     .user(user)
@@ -173,12 +196,25 @@ public class AiJobServiceImpl implements AiJobService {
                     .prompt(request.getPrompt())
                     .params(String.format("{\"resolution\":\"%s\",\"aspectRatio\":\"%s\"}",
                             request.getResolution(), request.getAspectRatio()))
+                    .requestEndpoint(RequestAuditService.truncate(requestEndpoint, 500))
+                    .requestParams(RequestAuditService.truncateLarge(cleanRequestParamsJson))
                     .status("PROCESSING")
                     .progress(50)
                     .costCredits(cost)
                     .build();
 
             AiJob savedJob = aiJobRepository.save(job);
+            if (request.getReferenceImages() != null) {
+                for (String refUrl : request.getReferenceImages()) {
+                    if (refUrl != null && !refUrl.isBlank()) {
+                        jobReferenceMediaRepository.save(JobReferenceMedia.builder()
+                                .job(savedJob)
+                                .mediaType("STYLE_REFERENCE")
+                                .fileUrl(refUrl.trim())
+                                .build());
+                    }
+                }
+            }
             Map<String, Object> dispatchParams = buildMediaDispatchParams(
                     model.getId(),
                     request.getPrompt(),
@@ -189,7 +225,16 @@ public class AiJobServiceImpl implements AiJobService {
                     request.getReferenceImages(),
                     null
             );
-            return new PreparedJob(savedJob.getId(), jobUuid, model.getId(), cost, dispatchParams, project != null ? project.getId() : null);
+            return new PreparedJob(
+                    savedJob.getId(),
+                    jobUuid,
+                    model.getId(),
+                    cost,
+                    dispatchParams,
+                    requestEndpoint,
+                    cleanRequestParamsJson,
+                    project != null ? project.getId() : null
+            );
         });
 
         UpstreamExecutionResult dispatchResult = dispatchSafely(prepared, request.getMode(), user);
@@ -200,23 +245,24 @@ public class AiJobServiceImpl implements AiJobService {
             Project project = getProjectIfPresent(prepared.projectId(), user);
 
             if (!dispatchResult.isSuccess()) {
-                return handleDispatchFailure(savedJob, user, prepared.cost(), prepared.dispatchParams(), dispatchResult);
+                return handleDispatchFailure(savedJob, user, prepared, dispatchResult);
+            }
+
+            applyDispatchAuditMetadata(savedJob, prepared, dispatchResult);
+
+            if (dispatchResult.isAsynchronous()) {
+                savedJob.setStatus("PROCESSING");
+                savedJob.setProgress(dispatchResult.getProgress() != null ? dispatchResult.getProgress() : 25);
+                aiJobRepository.save(savedJob);
+                log.info("Image job {} is asynchronous (upstream '{}'), awaiting polling", jobUuid, dispatchResult.getUpstreamName());
+                return mapToJobResponse(savedJob);
             }
 
             String outputUrl = (dispatchResult.getOutputUrl() != null && !dispatchResult.getOutputUrl().isBlank())
                     ? dispatchResult.getOutputUrl()
                     : "/uploads/media/img_" + jobUuid + ".png";
 
-            savedJob.setStatus("COMPLETED");
-            savedJob.setProgress(100);
-            savedJob.setOutputMediaUrl(outputUrl);
-            savedJob.setWorkerTaskId(dispatchResult.getWorkerTaskId());
-            savedJob.setFinishedAt(LocalDateTime.now());
-            aiJobRepository.save(savedJob);
-
-            walletService.settleCredits(user, prepared.cost(), jobUuid);
-            createMediaAsset(user, project, savedJob, "IMAGE", outputUrl, request.getPrompt());
-
+            completeJob(savedJob, user, project, "IMAGE", outputUrl, request.getPrompt());
             return mapToJobResponse(savedJob);
         });
     }
@@ -224,6 +270,7 @@ public class AiJobServiceImpl implements AiJobService {
     @Override
     public AiJobResponse createVoiceJob(User user, CreateVoiceJobRequest request) {
         String jobUuid = "job_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        String requestEndpoint = RequestAuditService.resolveCurrentRequestEndpoint();
         log.info("Creating voice job {} for user {}", jobUuid, user.getEmail());
 
         PreparedJob prepared = inTx(() -> {
@@ -252,6 +299,9 @@ public class AiJobServiceImpl implements AiJobService {
 
             reserveCreditsSafely(user, baseCost, jobUuid, model, "VOICE");
 
+            Map<String, Object> dispatchParams = buildVoiceDispatchParams(model, request);
+            String cleanRequestParamsJson = buildCleanVoiceParamsJson(model, resolvedProvider, dispatchParams, request);
+
             AiJob job = AiJob.builder()
                     .jobUuid(jobUuid)
                     .user(user)
@@ -262,14 +312,24 @@ public class AiJobServiceImpl implements AiJobService {
                     .prompt(request.getText())
                     .params(String.format("{\"voiceId\":\"%s\",\"language\":\"%s\",\"speed\":%s,\"exportSrt\":%s}",
                             request.getVoiceId(), request.getLanguage(), request.getSpeed(), request.getExportSrt()))
+                    .requestEndpoint(RequestAuditService.truncate(requestEndpoint, 500))
+                    .requestParams(RequestAuditService.truncateLarge(cleanRequestParamsJson))
                     .status("PROCESSING")
                     .progress(20)
                     .costCredits(baseCost)
                     .build();
 
             AiJob savedJob = aiJobRepository.save(job);
-            Map<String, Object> dispatchParams = buildVoiceDispatchParams(model, request);
-            return new PreparedJob(savedJob.getId(), jobUuid, model.getId(), baseCost, dispatchParams, project != null ? project.getId() : null);
+            return new PreparedJob(
+                    savedJob.getId(),
+                    jobUuid,
+                    model.getId(),
+                    baseCost,
+                    dispatchParams,
+                    requestEndpoint,
+                    cleanRequestParamsJson,
+                    project != null ? project.getId() : null
+            );
         });
 
         UpstreamExecutionResult dispatchResult = dispatchSafely(prepared, "tts", user);
@@ -280,11 +340,10 @@ public class AiJobServiceImpl implements AiJobService {
             Project project = getProjectIfPresent(prepared.projectId(), user);
 
             if (!dispatchResult.isSuccess()) {
-                return handleDispatchFailure(savedJob, user, prepared.cost(), prepared.dispatchParams(), dispatchResult);
+                return handleDispatchFailure(savedJob, user, prepared, dispatchResult);
             }
 
-            savedJob.setWorkerTaskId(dispatchResult.getWorkerTaskId());
-            savedJob.setUpstreamEndpointId(dispatchResult.getUpstreamEndpointId());
+            applyDispatchAuditMetadata(savedJob, prepared, dispatchResult);
             if (dispatchResult.getTranscriptSrt() != null && !dispatchResult.getTranscriptSrt().isBlank()) {
                 savedJob.setTranscriptSrt(dispatchResult.getTranscriptSrt());
             }
@@ -326,11 +385,35 @@ public class AiJobServiceImpl implements AiJobService {
         }
     }
 
+    private void applyDispatchAuditMetadata(
+            AiJob savedJob,
+            PreparedJob prepared,
+            UpstreamExecutionResult dispatchResult
+    ) {
+        String loggedBody = resolveLoggedBody(dispatchResult, prepared.cleanRequestParamsJson());
+        savedJob.setWorkerTaskId(dispatchResult.getWorkerTaskId());
+        savedJob.setUpstreamEndpointId(dispatchResult.getUpstreamEndpointId());
+        savedJob.setRequestEndpoint(RequestAuditService.truncate(prepared.requestEndpoint(), 500));
+        savedJob.setUpstreamName(RequestAuditService.truncate(dispatchResult.getUpstreamName(), 255));
+        savedJob.setUpstreamEndpoint(RequestAuditService.truncate(dispatchResult.getEndpointUrl(), 500));
+        savedJob.setHttpMethod(RequestAuditService.truncate(dispatchResult.getHttpMethod(), 16));
+        savedJob.setRequestParams(RequestAuditService.truncateLarge(prepared.cleanRequestParamsJson()));
+        savedJob.setRequestBody(RequestAuditService.truncateLarge(loggedBody));
+        savedJob.setApiKeyMasked(RequestAuditService.truncate(dispatchResult.getApiKeyMasked(), 120));
+        savedJob.setUpstreamResponse(RequestAuditService.truncateLarge(dispatchResult.getRawResponse()));
+    }
+
+    private String resolveLoggedBody(UpstreamExecutionResult dispatchResult, String fallbackParamsJson) {
+        if (dispatchResult.getRenderedRequestBody() != null && !dispatchResult.getRenderedRequestBody().isBlank()) {
+            return dispatchResult.getRenderedRequestBody();
+        }
+        return fallbackParamsJson;
+    }
+
     private AiJobResponse handleDispatchFailure(
             AiJob savedJob,
             User user,
-            BigDecimal cost,
-            Map<String, Object> dispatchParams,
+            PreparedJob prepared,
             UpstreamExecutionResult dispatchResult
     ) {
         log.error("{} generation failed for job {}: {}", savedJob.getServiceType(), savedJob.getJobUuid(), dispatchResult.getErrorMessage());
@@ -339,17 +422,16 @@ public class AiJobServiceImpl implements AiJobService {
         savedJob.setUpstreamEndpointId(dispatchResult.getUpstreamEndpointId());
         aiJobRepository.save(savedJob);
 
-        walletService.refundCredits(user, cost, savedJob.getJobUuid());
-        String loggedBody = (dispatchResult.getRenderedRequestBody() != null && !dispatchResult.getRenderedRequestBody().isBlank())
-                ? dispatchResult.getRenderedRequestBody()
-                : dispatchParams.toString();
-        requestAuditService.recordErrorDetails(
+        walletService.refundCredits(user, prepared.cost(), savedJob.getJobUuid());
+        String loggedBody = resolveLoggedBody(dispatchResult, prepared.cleanRequestParamsJson());
+        requestAuditService.recordErrorDetailsMasked(
                 savedJob,
                 "DISPATCH",
                 dispatchResult.getErrorMessage(),
-                dispatchParams.toString(),
+                dispatchResult.getUpstreamName(),
+                prepared.cleanRequestParamsJson(),
                 loggedBody,
-                null,
+                dispatchResult.getApiKeyMasked(),
                 dispatchResult.getRawResponse(),
                 dispatchResult.getEndpointUrl()
         );
@@ -411,6 +493,12 @@ public class AiJobServiceImpl implements AiJobService {
     @Override
     @Transactional
     public void finalizeCompletedJob(Long jobId, String outputUrl) {
+        finalizeCompletedJob(jobId, outputUrl, null);
+    }
+
+    @Override
+    @Transactional
+    public void finalizeCompletedJob(Long jobId, String outputUrl, String upstreamPollResponse) {
         AiJob job = aiJobRepository.findById(jobId)
                 .orElseThrow(() -> new ResourceNotFoundException("AiJob", "id", jobId));
         if ("COMPLETED".equals(job.getStatus())) {
@@ -418,6 +506,10 @@ public class AiJobServiceImpl implements AiJobService {
         }
         if (outputUrl == null || outputUrl.isBlank()) {
             throw new IllegalArgumentException("Completed upstream job did not include an output URL");
+        }
+        if (upstreamPollResponse != null && !upstreamPollResponse.isBlank()) {
+            String merged = RequestAuditService.mergeUpstreamResponses(job.getUpstreamResponse(), upstreamPollResponse);
+            job.setUpstreamResponse(RequestAuditService.truncateLarge(merged));
         }
         completeJob(job, job.getUser(), job.getProject(), job.getServiceType(), outputUrl, job.getPrompt());
     }
@@ -560,6 +652,81 @@ public class AiJobServiceImpl implements AiJobService {
                     model != null ? model.getId() : null, serviceType, "RESERVATION", ex.getMessage());
             throw ex;
         }
+    }
+
+    private String buildCleanVideoParamsJson(String modelId, CreateVideoJobRequest request) {
+        Map<String, Object> clean = new LinkedHashMap<>();
+        clean.put("model", modelId);
+        clean.put("mode", request.getMode());
+        clean.put("prompt", request.getPrompt());
+        if (request.getNegativePrompt() != null && !request.getNegativePrompt().isBlank()) {
+            clean.put("negativePrompt", request.getNegativePrompt());
+        }
+        clean.put("duration", request.getDuration());
+        clean.put("resolution", request.getResolution());
+        clean.put("aspectRatio", request.getAspectRatio());
+        if (request.getProjectId() != null) {
+            clean.put("projectId", request.getProjectId());
+        }
+        if (request.getReferenceImages() != null && !request.getReferenceImages().isEmpty()) {
+            clean.put("referenceImages", request.getReferenceImages());
+        }
+        if (request.getDrivingVideoUrl() != null && !request.getDrivingVideoUrl().isBlank()) {
+            clean.put("drivingVideoUrl", request.getDrivingVideoUrl().trim());
+        }
+        return RequestAuditService.toJson(clean);
+    }
+
+    private String buildCleanImageParamsJson(String modelId, CreateImageJobRequest request) {
+        Map<String, Object> clean = new LinkedHashMap<>();
+        clean.put("model", modelId);
+        clean.put("mode", request.getMode() != null && !request.getMode().isBlank() ? request.getMode() : "t2i");
+        clean.put("prompt", request.getPrompt());
+        clean.put("resolution", request.getResolution() != null && !request.getResolution().isBlank() ? request.getResolution() : "1k");
+        clean.put("aspectRatio", request.getAspectRatio() != null && !request.getAspectRatio().isBlank() ? request.getAspectRatio() : "1:1");
+        if (request.getProjectId() != null) {
+            clean.put("projectId", request.getProjectId());
+        }
+        if (request.getReferenceImages() != null && !request.getReferenceImages().isEmpty()) {
+            clean.put("referenceImages", request.getReferenceImages());
+        }
+        return RequestAuditService.toJson(clean);
+    }
+
+    private String buildCleanVoiceParamsJson(
+            AiModel model,
+            String resolvedProvider,
+            Map<String, Object> dispatchParams,
+            CreateVoiceJobRequest request
+    ) {
+        Map<String, Object> clean = new LinkedHashMap<>();
+        clean.put("provider", resolvedProvider);
+        clean.put("model", model.getId());
+        if (dispatchParams.get("modelId") != null) {
+            clean.put("upstreamModelId", dispatchParams.get("modelId"));
+        }
+        clean.put("mode", "tts");
+        if (request.getVoiceId() != null && !request.getVoiceId().isBlank()) {
+            clean.put("voiceId", request.getVoiceId().trim());
+        }
+        clean.put("language", dispatchParams.get("language"));
+        clean.put("speed", dispatchParams.get("speed"));
+        clean.put("pitch", dispatchParams.get("pitch"));
+        if (request.getEmotion() != null && !request.getEmotion().isBlank()) {
+            clean.put("emotion", request.getEmotion().trim());
+        }
+        clean.put("exportSrt", Boolean.TRUE.equals(request.getExportSrt()));
+        if (request.getName() != null && !request.getName().isBlank()) {
+            clean.put("name", request.getName().trim());
+        }
+        if (dispatchParams.get("voiceSettings") instanceof Map<?, ?> settings && !settings.isEmpty()) {
+            clean.put("voiceSettings", settings);
+        }
+        clean.put("text", request.getText());
+        if (request.getProjectId() != null) {
+            clean.put("projectId", request.getProjectId());
+        }
+        return RequestAuditService.toJson(clean);
     }
 
     private Map<String, Object> buildMediaDispatchParams(

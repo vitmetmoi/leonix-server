@@ -6,6 +6,8 @@ import com.example.myapp.features.admin.dto.AdminModelRequest;
 import com.example.myapp.features.admin.dto.AdminUpstreamEndpointRequest;
 import com.example.myapp.features.auth.User;
 import com.example.myapp.features.auth.UserRepository;
+import com.example.myapp.features.requestaudit.AiRequestHistory;
+import com.example.myapp.features.requestaudit.AiRequestHistoryRepository;
 import com.example.myapp.features.script.dto.AdminScriptConfigRequest;
 import com.example.myapp.features.script.dto.ScriptGenerateRequest;
 import com.example.myapp.features.script.dto.ScriptUpdateRequest;
@@ -40,6 +42,9 @@ class ScriptServiceIntegrationTest {
 
     @Autowired
     private ScriptHistoryRepository scriptHistoryRepository;
+
+    @Autowired
+    private AiRequestHistoryRepository aiRequestHistoryRepository;
 
     @Autowired
     private UserRepository userRepository;
@@ -170,6 +175,21 @@ class ScriptServiceIntegrationTest {
         var historyList = scriptService.getUserHistory(testUser, 10);
         assertEquals(1, historyList.size());
         assertEquals(result.getRequestUuid(), historyList.get(0).getRequestUuid());
+
+        AiRequestHistory auditHistory = aiRequestHistoryRepository.findByJobUuid(result.getRequestUuid()).orElseThrow();
+        assertEquals(scriptModelId, auditHistory.getModelId());
+        assertEquals("SCRIPT", auditHistory.getServiceType());
+        assertEquals("mature-truth", auditHistory.getInputMode());
+        assertEquals("POST", auditHistory.getHttpMethod());
+        assertEquals("Test Script LLM Node", auditHistory.getUpstreamName());
+        assertEquals("https://api.script-test.local/v1/chat/completions", auditHistory.getUpstreamEndpoint());
+        assertEquals("sk-s****-key", auditHistory.getApiKeyMasked());
+        assertNotNull(auditHistory.getRequestParams());
+        assertTrue(auditHistory.getRequestParams().contains("mature-truth"));
+        assertNotNull(auditHistory.getRequestBody());
+        assertTrue(auditHistory.getRequestBody().contains(scriptModelId));
+        assertNotNull(auditHistory.getUpstreamResponse());
+        assertTrue(auditHistory.getUpstreamResponse().contains("Liều thuốc mang tên tử tế"));
 
         var edited = scriptService.updateUserScript(testUser, result.getRequestUuid(), ScriptUpdateRequest.builder()
                 .title("Tiêu đề đã sửa")

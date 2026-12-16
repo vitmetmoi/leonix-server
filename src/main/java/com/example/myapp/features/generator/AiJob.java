@@ -18,7 +18,7 @@ import java.util.List;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-@ToString(exclude = {"user", "project", "model", "referenceMediaList"})
+@ToString(exclude = {"user", "project", "model", "referenceMediaList", "requestParams", "requestBody", "upstreamResponse"})
 @EqualsAndHashCode(of = "id")
 public class AiJob {
 
@@ -82,6 +82,30 @@ public class AiJob {
 
     @Column(name = "upstream_endpoint_id")
     private Long upstreamEndpointId;
+
+    @Column(name = "request_endpoint", length = 500)
+    private String requestEndpoint;
+
+    @Column(name = "upstream_name", length = 255)
+    private String upstreamName;
+
+    @Column(name = "upstream_endpoint", length = 500)
+    private String upstreamEndpoint;
+
+    @Column(name = "http_method", length = 16)
+    private String httpMethod;
+
+    @Column(name = "request_params", columnDefinition = "TEXT")
+    private String requestParams;
+
+    @Column(name = "request_body", columnDefinition = "TEXT")
+    private String requestBody;
+
+    @Column(name = "api_key_masked", length = 120)
+    private String apiKeyMasked;
+
+    @Column(name = "upstream_response", columnDefinition = "TEXT")
+    private String upstreamResponse;
 
     @Builder.Default
     @OneToMany(mappedBy = "job", cascade = CascadeType.ALL, orphanRemoval = true)

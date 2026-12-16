@@ -21,6 +21,10 @@ public interface AiJobService {
      */
     void finalizeCompletedJob(Long jobId, String outputUrl);
 
+    default void finalizeCompletedJob(Long jobId, String outputUrl, String upstreamPollResponse) {
+        finalizeCompletedJob(jobId, outputUrl);
+    }
+
     /**
      * Idempotently finalize an asynchronous job as FAILED and refund the reserved credits.
      */

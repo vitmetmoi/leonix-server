@@ -2,6 +2,7 @@ package com.example.myapp.features.gateway;
 
 import com.example.myapp.exception.ResourceNotFoundException;
 import com.example.myapp.features.gateway.dto.*;
+import com.example.myapp.features.requestaudit.RequestAuditService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -157,6 +158,7 @@ public class AiGatewayServiceImpl implements AiGatewayService {
                     .success(true)
                     .upstreamName("Default Internal Worker")
                     .endpointUrl("local://internal-worker")
+                    .httpMethod("LOCAL")
                     .priorityUsed(1)
                     .workerTaskId("task_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12))
                     .attemptsCount(1)
@@ -173,6 +175,7 @@ public class AiGatewayServiceImpl implements AiGatewayService {
                     .success(true)
                     .upstreamName("Default Dispatch Worker")
                     .endpointUrl("local://gateway")
+                    .httpMethod("LOCAL")
                     .priorityUsed(1)
                     .workerTaskId("task_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12))
                     .attemptsCount(1)
@@ -206,6 +209,7 @@ public class AiGatewayServiceImpl implements AiGatewayService {
 
                 // Execute the real upstream call and interpret its response
                 JsonNode respRoot = upstreamHttpUtil.executeCall(upstream, params);
+                String dispatchRawResponse = (respRoot != null && !respRoot.isNull()) ? respRoot.toString() : null;
                 String workerTaskId = upstreamHttpUtil.resolveMapping(upstream, respRoot, "job_id");
                 String status = upstreamHttpUtil.resolveMapping(upstream, respRoot, "status");
                 String upstreamError = upstreamHttpUtil.resolveMapping(upstream, respRoot, "error");
@@ -243,11 +247,16 @@ public class AiGatewayServiceImpl implements AiGatewayService {
                 upstream.setHealthStatus("HEALTHY");
                 aiUpstreamEndpointRepository.save(upstream);
 
+                String rawApiKey = upstream.getApiKeyEncrypted();
+                String normalizedMethod = upstream.getHttpMethod() != null ? upstream.getHttpMethod().toUpperCase() : "POST";
                 UpstreamExecutionResult.UpstreamExecutionResultBuilder b = UpstreamExecutionResult.builder()
                         .success(true)
                         .upstreamName(upstream.getName())
-                        .endpointUrl(interpolatedUrl)
-                        .renderedRequestBody(lastRenderedBody)
+                        .endpointUrl(RequestAuditService.sanitizeWithApiKey(interpolatedUrl, rawApiKey))
+                        .httpMethod(normalizedMethod)
+                        .apiKeyMasked(RequestAuditService.maskApiKey(rawApiKey))
+                        .renderedRequestBody(RequestAuditService.sanitizeWithApiKey(lastRenderedBody, rawApiKey))
+                        .rawResponse(dispatchRawResponse)
                         .priorityUsed(upstream.getPriority())
                         .workerTaskId(workerTaskId != null ? workerTaskId : "task_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12))
                         .attemptsCount(attempts)
@@ -281,12 +290,15 @@ public class AiGatewayServiceImpl implements AiGatewayService {
             }
         }
 
+        String lastRawApiKey = lastAttempted != null ? lastAttempted.getApiKeyEncrypted() : null;
         return UpstreamExecutionResult.builder()
                 .success(false)
                 .upstreamName(lastAttempted != null ? lastAttempted.getName() : null)
                 .upstreamEndpointId(lastAttempted != null ? lastAttempted.getId() : null)
-                .endpointUrl(lastEndpointUrl)
-                .renderedRequestBody(lastRenderedBody)
+                .endpointUrl(RequestAuditService.sanitizeWithApiKey(lastEndpointUrl, lastRawApiKey))
+                .httpMethod(lastAttempted != null && lastAttempted.getHttpMethod() != null ? lastAttempted.getHttpMethod().toUpperCase() : null)
+                .apiKeyMasked(RequestAuditService.maskApiKey(lastRawApiKey))
+                .renderedRequestBody(RequestAuditService.sanitizeWithApiKey(lastRenderedBody, lastRawApiKey))
                 .rawResponse(lastRawResponse)
                 .errorMessage("All " + attempts + " upstreams in fallback chain failed: " + String.join("; ", errors))
                 .attemptsCount(attempts)

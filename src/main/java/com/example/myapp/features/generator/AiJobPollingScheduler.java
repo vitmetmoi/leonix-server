@@ -104,7 +104,8 @@ public class AiJobPollingScheduler {
                     job.setTranscriptSrt(transcriptSrt);
                     aiJobRepository.save(job);
                 }
-                aiJobService.finalizeCompletedJob(job.getId(), outputUrl);
+                String pollResponseJson = (root != null && !root.isNull()) ? root.toString() : null;
+                aiJobService.finalizeCompletedJob(job.getId(), outputUrl, pollResponseJson);
             } else {
                 log.debug("Job {} reports completion without output URL; waiting for next poll", job.getJobUuid());
             }

@@ -1,6 +1,7 @@
 package com.example.myapp.features.script;
 
 import com.example.myapp.features.gateway.*;
+import com.example.myapp.features.requestaudit.RequestAuditService;
 import com.example.myapp.features.script.dto.ScriptSourceDto;
 import com.fasterxml.jackson.core.json.JsonReadFeature;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -54,7 +55,10 @@ public class ScriptLlmClient {
                 parsed.sources(),
                 raw.rawEnvelope(),
                 raw.upstreamName(),
-                raw.endpointUrl()
+                raw.endpointUrl(),
+                raw.httpMethod(),
+                raw.renderedRequestBody(),
+                raw.apiKeyMasked()
         );
     }
 
@@ -179,10 +183,11 @@ public class ScriptLlmClient {
 
         String body = buildRequestBody(
                 upstream, url, model.getId(), config, systemPrompt, userMessage, rawStory, language);
+        String sentBody = method == HttpMethod.GET ? null : body;
 
         String rawResponse;
         try {
-            HttpEntity<String> entity = new HttpEntity<>(method == HttpMethod.GET ? null : body, headers);
+            HttpEntity<String> entity = new HttpEntity<>(sentBody, headers);
             ResponseEntity<String> resp = restTemplate.exchange(url, method, entity, String.class);
             if (!resp.getStatusCode().is2xxSuccessful() || resp.getBody() == null) {
                 throw new IllegalStateException("Upstream phản hồi HTTP " + resp.getStatusCode().value());
@@ -194,6 +199,7 @@ public class ScriptLlmClient {
                     && body.contains("\"response_format\"")
                     && ex.getResponseBodyAsString().contains("response_format")) {
                 String retryBody = stripResponseFormatField(body);
+                sentBody = retryBody;
                 HttpEntity<String> retryEntity = new HttpEntity<>(retryBody, headers);
                 ResponseEntity<String> resp = restTemplate.exchange(url, method, retryEntity, String.class);
                 rawResponse = resp.getBody();
@@ -202,7 +208,10 @@ public class ScriptLlmClient {
             }
         }
 
-        return interpretRawResponse(upstream, rawResponse, url);
+        String sanitizedUrl = RequestAuditService.sanitizeWithApiKey(url, apiKey);
+        String sanitizedBody = RequestAuditService.sanitizeWithApiKey(sentBody, apiKey);
+        String maskedKey = RequestAuditService.maskApiKey(apiKey);
+        return interpretRawResponse(upstream, rawResponse, sanitizedUrl, method.name(), sanitizedBody, maskedKey);
     }
 
     LlmGenerationResult callUpstreamEndpoint(
@@ -216,13 +225,26 @@ public class ScriptLlmClient {
     ) {
         RawCompletionResult raw = callUpstreamRaw(upstream, model, config, systemPrompt, userMessage, rawStory, language);
         LlmGenerationResult parsed = parseStructuredContent(raw.text(), raw.sources(), raw.rawEnvelope());
-        return new LlmGenerationResult(parsed.title(), parsed.script(), parsed.sources(), raw.rawEnvelope(), raw.upstreamName(), raw.endpointUrl());
+        return new LlmGenerationResult(
+                parsed.title(),
+                parsed.script(),
+                parsed.sources(),
+                raw.rawEnvelope(),
+                raw.upstreamName(),
+                raw.endpointUrl(),
+                raw.httpMethod(),
+                raw.renderedRequestBody(),
+                raw.apiKeyMasked()
+        );
     }
 
     private RawCompletionResult interpretRawResponse(
             AiUpstreamEndpoint upstream,
             String rawResponse,
-            String endpointUrl
+            String endpointUrl,
+            String httpMethod,
+            String renderedRequestBody,
+            String apiKeyMasked
     ) {
         if (rawResponse == null || rawResponse.isBlank()) {
             throw new IllegalStateException("Upstream trả về nội dung trống.");
@@ -232,7 +254,7 @@ public class ScriptLlmClient {
         try {
             root = MAPPER.readTree(rawResponse);
         } catch (Exception ex) {
-            return new RawCompletionResult(rawResponse, Collections.emptyList(), rawResponse, upstream.getName(), endpointUrl);
+            return new RawCompletionResult(rawResponse, Collections.emptyList(), rawResponse, upstream.getName(), endpointUrl, httpMethod, renderedRequestBody, apiKeyMasked);
         }
 
         String mappedTitle = firstNonBlank(
@@ -253,22 +275,22 @@ public class ScriptLlmClient {
             String combined = (mappedTitle != null && !mappedTitle.isBlank())
                     ? (mappedTitle + "\n\n" + mappedScript)
                     : mappedScript;
-            return new RawCompletionResult(combined, sources, rawResponse, upstream.getName(), endpointUrl);
+            return new RawCompletionResult(combined, sources, rawResponse, upstream.getName(), endpointUrl, httpMethod, renderedRequestBody, apiKeyMasked);
         }
 
         String openAiText = extractOpenAiText(root);
         if (openAiText != null && !openAiText.isBlank()) {
-            return new RawCompletionResult(openAiText, sources, rawResponse, upstream.getName(), endpointUrl);
+            return new RawCompletionResult(openAiText, sources, rawResponse, upstream.getName(), endpointUrl, httpMethod, renderedRequestBody, apiKeyMasked);
         }
 
         String geminiText = extractGeminiText(root);
         if (geminiText != null && !geminiText.isBlank()) {
-            return new RawCompletionResult(geminiText, sources, rawResponse, upstream.getName(), endpointUrl);
+            return new RawCompletionResult(geminiText, sources, rawResponse, upstream.getName(), endpointUrl, httpMethod, renderedRequestBody, apiKeyMasked);
         }
 
         String anthropicText = extractAnthropicText(root);
         if (anthropicText != null && !anthropicText.isBlank()) {
-            return new RawCompletionResult(anthropicText, sources, rawResponse, upstream.getName(), endpointUrl);
+            return new RawCompletionResult(anthropicText, sources, rawResponse, upstream.getName(), endpointUrl, httpMethod, renderedRequestBody, apiKeyMasked);
         }
 
         throw new IllegalStateException("Không tìm thấy nội dung văn bản trong response của upstream '" + upstream.getName() + "'.");
@@ -612,8 +634,20 @@ public class ScriptLlmClient {
             List<ScriptSourceDto> sources,
             String rawEnvelope,
             String upstreamName,
-            String endpointUrl
+            String endpointUrl,
+            String httpMethod,
+            String renderedRequestBody,
+            String apiKeyMasked
     ) {
+        public RawCompletionResult(
+                String text,
+                List<ScriptSourceDto> sources,
+                String rawEnvelope,
+                String upstreamName,
+                String endpointUrl
+        ) {
+            this(text, sources, rawEnvelope, upstreamName, endpointUrl, null, null, null);
+        }
     }
 
     public record LlmGenerationResult(
@@ -622,7 +656,20 @@ public class ScriptLlmClient {
             List<ScriptSourceDto> sources,
             String rawEnvelope,
             String upstreamName,
-            String endpointUrl
+            String endpointUrl,
+            String httpMethod,
+            String renderedRequestBody,
+            String apiKeyMasked
     ) {
+        public LlmGenerationResult(
+                String title,
+                String script,
+                List<ScriptSourceDto> sources,
+                String rawEnvelope,
+                String upstreamName,
+                String endpointUrl
+        ) {
+            this(title, script, sources, rawEnvelope, upstreamName, endpointUrl, null, null, null);
+        }
     }
 }

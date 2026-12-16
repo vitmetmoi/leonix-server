@@ -565,8 +565,13 @@ public class SalesServiceImpl implements SalesService {
         String targetRes = firstNonBlank(request.getResolution(), "1k");
         String targetAspect = firstNonBlank(request.getAspectRatio(), entity.getAspectRatio(), "9:16");
 
+        SalesPromptCatalog.TemplateSpec tpl = SalesPromptCatalog.resolveTemplate(entity.getTemplateId());
+        String product = firstNonBlank(entity.getProductName(), "Featured product");
+
         boolean anyStarted = false;
-        for (SalesSceneDto sc : scenes) {
+        String firstFailure = null;
+        for (int idx = 0; idx < scenes.size(); idx++) {
+            SalesSceneDto sc = scenes.get(idx);
             if (filter != null && !filter.contains(sc.getSceneNumber())) {
                 continue;
             }
@@ -581,7 +586,10 @@ public class SalesServiceImpl implements SalesService {
             );
             String mode = (!sceneRefs.isEmpty() && supportedModes.contains("i2i")) ? "i2i"
                     : (supportedModes.contains("t2i") ? "t2i" : (supportedModes.isEmpty() ? "t2i" : supportedModes.iterator().next()));
-            String prompt = firstNonBlank(sc.getStillPrompt(), sc.getVisualPrompt(), "Commercial keyframe for " + entity.getProductName());
+            String stillFallback = SalesPromptCatalog.buildStillImagePrompt(
+                    tpl, product, tvc, sc, idx, "golden_hour", ""
+            );
+            String prompt = firstNonBlank(sc.getStillPrompt(), stillFallback);
 
             try {
                 AiJobResponse job = aiJobService.createImageJob(
@@ -593,20 +601,51 @@ public class SalesServiceImpl implements SalesService {
                                 .resolution(targetRes)
                                 .aspectRatio(targetAspect)
                                 .projectId(entity.getProjectId())
-                                .referenceImages(sceneRefs.isEmpty() ? null : sceneRefs)
+                                .referenceImages("i2i".equals(mode) && !sceneRefs.isEmpty() ? sceneRefs : null)
                                 .build()
                 );
+
+                // If cloud i2i rejected local /uploads URL or ref format, cleanly retry once with t2i
+                if ("FAILED".equalsIgnoreCase(job.getStatus())
+                        && "i2i".equals(mode)
+                        && supportedModes.contains("t2i")) {
+                    log.info("Storyboard still i2i failed for scene {} ({}), retrying with t2i",
+                            sc.getSceneNumber(), job.getErrorMessage());
+                    job = aiJobService.createImageJob(
+                            user,
+                            CreateImageJobRequest.builder()
+                                    .model(imageModel.getId())
+                                    .mode("t2i")
+                                    .prompt(truncate(prompt, 950))
+                                    .resolution(targetRes)
+                                    .aspectRatio(targetAspect)
+                                    .projectId(entity.getProjectId())
+                                    .referenceImages(null)
+                                    .build()
+                    );
+                }
+
                 sc.setStillJobUuid(job.getJobUuid());
                 sc.setStillStatus(job.getStatus());
-                sc.setStillImageUrl(job.getOutputUrl());
                 sc.setStillApproved(false);
-                if (job.getErrorMessage() != null) {
-                    sc.setErrorMessage(job.getErrorMessage());
+                if ("FAILED".equalsIgnoreCase(job.getStatus())) {
+                    sc.setStillImageUrl(null);
+                    String err = firstNonBlank(job.getErrorMessage(), "Tạo ảnh thất bại trên model đã chọn.");
+                    sc.setErrorMessage(err);
+                    if (firstFailure == null) firstFailure = err;
+                } else {
+                    String resolvedImg = firstNonBlank(job.getOutputUrl(), job.getOutputMediaUrl());
+                    if (resolvedImg != null) {
+                        sc.setStillImageUrl(resolvedImg);
+                    }
+                    sc.setErrorMessage(null);
+                    anyStarted = true;
                 }
-                anyStarted = true;
             } catch (Exception ex) {
                 sc.setStillStatus("FAILED");
+                sc.setStillImageUrl(null);
                 sc.setErrorMessage(ex.getMessage());
+                if (firstFailure == null) firstFailure = ex.getMessage();
                 if (!anyStarted) {
                     entity.setScenesJson(writeJson(scenes, "[]"));
                     entity.setTvcSettingsJson(writeJson(tvc, "{}"));
@@ -621,6 +660,9 @@ public class SalesServiceImpl implements SalesService {
         entity.setScenesJson(writeJson(scenes, "[]"));
         entity.setTvcSettingsJson(writeJson(tvc, "{}"));
         SalesStoryboard saved = storyboardRepository.save(entity);
+        if (!anyStarted) {
+            throw new IllegalArgumentException(firstNonBlank(firstFailure, "Không thể tạo ảnh storyboard."));
+        }
         return mapToResponse(saved, fetchAvailableBalance(user), fetchJobsMap(user, scenes));
     }
 
@@ -699,7 +741,24 @@ public class SalesServiceImpl implements SalesService {
                                 .referenceImages(refs.isEmpty() ? null : refs)
                                 .build()
                 );
-                urls[i] = job.getOutputUrl();
+                if ("FAILED".equalsIgnoreCase(job.getStatus()) && "i2i".equals(mode) && supportedModes.contains("t2i")) {
+                    job = aiJobService.createImageJob(
+                            user,
+                            CreateImageJobRequest.builder()
+                                    .model(imageModel.getId())
+                                    .mode("t2i")
+                                    .prompt(truncate(prompt, 900))
+                                    .resolution(targetRes)
+                                    .aspectRatio(targetAspect)
+                                    .projectId(entity.getProjectId())
+                                    .referenceImages(null)
+                                    .build()
+                    );
+                }
+                if ("FAILED".equalsIgnoreCase(job.getStatus())) {
+                    throw new IllegalArgumentException(firstNonBlank(job.getErrorMessage(), "Không thể tạo ảnh Ref Pack."));
+                }
+                urls[i] = firstNonBlank(job.getOutputUrl(), job.getOutputMediaUrl());
             }
             if (urls[0] != null) tvc.setRefPackFrontUrl(urls[0]);
             if (urls[1] != null) tvc.setRefPackThreeQuarterUrl(urls[1]);
@@ -723,9 +782,27 @@ public class SalesServiceImpl implements SalesService {
                             .referenceImages(productRefs.isEmpty() ? null : productRefs)
                             .build()
             );
+            if ("FAILED".equalsIgnoreCase(job.getStatus()) && "i2i".equals(mode) && supportedModes.contains("t2i")) {
+                job = aiJobService.createImageJob(
+                        user,
+                        CreateImageJobRequest.builder()
+                                .model(imageModel.getId())
+                                .mode("t2i")
+                                .prompt(truncate(prompt, 900))
+                                .resolution(targetRes)
+                                .aspectRatio(targetAspect)
+                                .projectId(entity.getProjectId())
+                                .referenceImages(null)
+                                .build()
+                );
+            }
+            if ("FAILED".equalsIgnoreCase(job.getStatus())) {
+                throw new IllegalArgumentException(firstNonBlank(job.getErrorMessage(), "Không thể tạo ảnh Hero."));
+            }
             tvc.setHeroJobUuid(job.getJobUuid());
-            if (job.getOutputUrl() != null) {
-                tvc.setHeroImageUrl(job.getOutputUrl());
+            String heroUrl = firstNonBlank(job.getOutputUrl(), job.getOutputMediaUrl());
+            if (heroUrl != null) {
+                tvc.setHeroImageUrl(heroUrl);
             }
         }
 

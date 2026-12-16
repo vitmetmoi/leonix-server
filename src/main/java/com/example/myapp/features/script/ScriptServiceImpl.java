@@ -3,8 +3,6 @@ package com.example.myapp.features.script;
 import com.example.myapp.exception.ResourceNotFoundException;
 import com.example.myapp.features.auth.User;
 import com.example.myapp.features.gateway.*;
-import com.example.myapp.features.requestaudit.AiRequestHistory;
-import com.example.myapp.features.requestaudit.AiRequestHistoryRepository;
 import com.example.myapp.features.requestaudit.RequestAuditService;
 import com.example.myapp.features.script.dto.*;
 import com.example.myapp.features.wallet.Wallet;
@@ -22,7 +20,9 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -37,7 +37,6 @@ public class ScriptServiceImpl implements ScriptService {
     private final WalletService walletService;
     private final ScriptLlmClient scriptLlmClient;
     private final RequestAuditService requestAuditService;
-    private final AiRequestHistoryRepository aiRequestHistoryRepository;
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -93,7 +92,23 @@ public class ScriptServiceImpl implements ScriptService {
         );
 
         String requestUuid = "scr_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        String requestEndpoint = RequestAuditService.resolveCurrentRequestEndpoint();
         BigDecimal cost = config.getCostCredits() != null ? config.getCostCredits() : BigDecimal.ZERO;
+
+        Map<String, Object> scriptParams = new LinkedHashMap<>();
+        scriptParams.put("modelId", config.getModelId());
+        scriptParams.put("provider", resolvedProvider);
+        scriptParams.put("narrationStyle", resolvedStyle.id());
+        scriptParams.put("narrationStyleLabel", resolvedStyle.label());
+        scriptParams.put("language", language);
+        scriptParams.put("temperature", config.getTemperature());
+        scriptParams.put("maxTokens", config.getMaxTokens());
+        if ("custom".equals(resolvedStyle.id()) && request.getNarrationStylePrompt() != null
+                && !request.getNarrationStylePrompt().isBlank()) {
+            scriptParams.put("customStylePrompt", request.getNarrationStylePrompt().trim());
+        }
+        scriptParams.put("story", cleanStory);
+        String requestParamsJson = RequestAuditService.toJson(scriptParams);
 
         if (cost.compareTo(BigDecimal.ZERO) > 0) {
             try {
@@ -157,18 +172,24 @@ public class ScriptServiceImpl implements ScriptService {
                 walletService.settleCredits(user, cost, requestUuid);
             }
 
-            aiRequestHistoryRepository.save(AiRequestHistory.builder()
-                    .jobUuid(requestUuid)
-                    .userEmail(user.getEmail())
-                    .modelId(config.getModelId())
-                    .serviceType("SCRIPT")
-                    .upstreamName(result.upstreamName() != null ? result.upstreamName() : resolvedProvider)
-                    .status("COMPLETED")
-                    .durationMs(durationMs)
-                    .costCredits(cost)
-                    .createdAt(startedAt)
-                    .completedAt(finishedAt)
-                    .build());
+            requestAuditService.recordScriptSuccess(
+                    requestUuid,
+                    user.getEmail(),
+                    config.getModelId(),
+                    resolvedStyle.id(),
+                    result.httpMethod(),
+                    requestEndpoint,
+                    result.upstreamName() != null ? result.upstreamName() : resolvedProvider,
+                    result.endpointUrl(),
+                    requestParamsJson,
+                    result.renderedRequestBody(),
+                    result.apiKeyMasked(),
+                    result.rawEnvelope(),
+                    durationMs,
+                    cost,
+                    startedAt,
+                    finishedAt
+            );
 
             Wallet wallet = walletService.getOrCreateWallet(user);
             log.info("Script generated successfully: requestUuid={}, user={}, model={}, style={}, words={}, durationMs={}",
@@ -198,7 +219,7 @@ public class ScriptServiceImpl implements ScriptService {
                     "SCRIPT",
                     "DISPATCH",
                     ex.getMessage(),
-                    cleanStory,
+                    requestParamsJson,
                     "narrationStyle=" + resolvedStyle.id() + ", language=" + language,
                     null,
                     null,

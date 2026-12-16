@@ -445,4 +445,60 @@ class SalesServiceImplTest {
         assertEquals("APPROVED", res.getScenes().get(0).getQaStatus());
         assertEquals("/uploads/media/lastframe_sales_qa1_s1.png", res.getScenes().get(0).getLastFrameUrl());
     }
+
+    @Test
+    void generateStills_fallsBackToT2iAndPersistsStillImageUrl() {
+        AiModel imgModel = AiModel.builder()
+                .id("xai/grok-imagine-image")
+                .name("Grok Image")
+                .serviceType("IMAGE")
+                .capabilities("{\"modes\":[\"t2i\",\"i2i\"]}")
+                .isActive(true)
+                .isMaintenance(false)
+                .build();
+        SalesStoryboard board = SalesStoryboard.builder()
+                .id(9L)
+                .storyboardUuid("sales_still1")
+                .user(user)
+                .productName("Serum C")
+                .productImagesJson("[\"/api/uploads/serum.png\"]")
+                .contextImagesJson("[]")
+                .scriptStyle("ugc-review")
+                .templateId("hook-sp-benefit-cta")
+                .sceneCount(1)
+                .videoModelId("xai/grok-imagine-video")
+                .currentStep("storyboard")
+                .scenesJson("[{\"sceneNumber\":1,\"title\":\"S1\",\"stillPrompt\":\"Product macro still\",\"status\":\"DRAFT\",\"progress\":0}]")
+                .status("DRAFT")
+                .build();
+
+        when(storyboardRepository.findByStoryboardUuidAndUserId("sales_still1", 10L))
+                .thenReturn(Optional.of(board));
+        when(aiModelRepository.findById("xai/grok-imagine-image")).thenReturn(Optional.of(imgModel));
+        when(aiJobService.createImageJob(eq(user), argThat(req -> "i2i".equals(req.getMode()))))
+                .thenReturn(AiJobResponse.builder().jobUuid("img_fail").status("FAILED").errorMessage("invalid ref url").build());
+        when(aiJobService.createImageJob(eq(user), argThat(req -> "t2i".equals(req.getMode()))))
+                .thenReturn(AiJobResponse.builder()
+                        .jobUuid("img_ok")
+                        .status("COMPLETED")
+                        .outputUrl("/uploads/media/still_ok.png")
+                        .build());
+        when(storyboardRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(walletService.getWalletResponse(user))
+                .thenReturn(WalletResponse.builder().available(BigDecimal.valueOf(5000)).build());
+
+        SalesStoryboardResponse res = salesService.generateStills(
+                user,
+                "sales_still1",
+                GenerateSalesStillsRequest.builder()
+                        .sceneNumbers(List.of(1))
+                        .imageModelId("xai/grok-imagine-image")
+                        .resolution("1k")
+                        .aspectRatio("9:16")
+                        .build()
+        );
+
+        assertEquals("COMPLETED", res.getScenes().get(0).getStillStatus());
+        assertEquals("/uploads/media/still_ok.png", res.getScenes().get(0).getStillImageUrl());
+    }
 }

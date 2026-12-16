@@ -13,6 +13,8 @@ public class UpstreamExecutionResult {
     private boolean success;
     private String upstreamName;
     private String endpointUrl;
+    private String httpMethod;
+    private String apiKeyMasked;
     private int priorityUsed;
     private String workerTaskId;
     private String outputUrl;
