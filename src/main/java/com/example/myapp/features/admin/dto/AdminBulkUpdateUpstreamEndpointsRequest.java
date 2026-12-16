@@ -26,6 +26,8 @@ public class AdminBulkUpdateUpstreamEndpointsRequest {
     private String endpointUrl;
     private String pollingUrlTemplate;
     private Boolean clearPollingUrl;
+    private String mediaUploadUrl;
+    private Boolean clearMediaUploadUrl;
     private String httpMethod;
     private String headersTemplate;
     private String apiKey;

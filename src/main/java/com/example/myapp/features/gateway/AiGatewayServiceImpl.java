@@ -350,9 +350,16 @@ public class AiGatewayServiceImpl implements AiGatewayService {
             String interpolatedEndpointUrl,
             Map<String, Object> rawParams
     ) {
-        if (rawParams == null || rawParams.isEmpty() || publicMediaUrlResolver == null) {
+        if (rawParams == null || rawParams.isEmpty()) {
             return rawParams;
         }
+        String configuredUploadUrl = (upstream.getMediaUploadUrl() != null && !upstream.getMediaUploadUrl().isBlank())
+                ? interpolate(upstream.getMediaUploadUrl().trim(), rawParams)
+                : null;
+        if (publicMediaUrlResolver == null && configuredUploadUrl == null) {
+            return rawParams;
+        }
+
         List<String> rawRefs = extractStringListParam(rawParams, "referenceImages", "REFERENCE_IMAGES");
         String singleRef = extractFirstNonBlankParam(rawParams, "referenceImageUrl", "REFERENCE_IMAGE_URL");
         if (rawRefs.isEmpty() && singleRef != null) {
@@ -360,18 +367,27 @@ public class AiGatewayServiceImpl implements AiGatewayService {
         }
         String drivingVideo = extractFirstNonBlankParam(
                 rawParams, "drivingVideoUrl", "DRIVING_VIDEO_URL", "videoUrl", "VIDEO_URL", "motionVideoUrl", "MOTION_VIDEO_URL");
+        if (drivingVideo == null) {
+            List<String> rawVideos = extractStringListParam(rawParams, "referenceVideos", "REFERENCE_VIDEOS");
+            if (!rawVideos.isEmpty()) {
+                drivingVideo = rawVideos.get(0);
+            }
+        }
         if (rawRefs.isEmpty() && drivingVideo == null) {
             return rawParams;
         }
 
-        boolean upstreamIsPublic = publicMediaUrlResolver.isPublicHttpUrl(interpolatedEndpointUrl);
+        boolean upstreamIsPublic = publicMediaUrlResolver != null
+                ? publicMediaUrlResolver.isPublicHttpUrl(interpolatedEndpointUrl)
+                : PublicMediaUrlResolver.isProbablyPublicHost(safeHost(interpolatedEndpointUrl));
         Map<String, Object> effective = new HashMap<>(rawParams);
 
         if (!rawRefs.isEmpty()) {
             List<String> resolvedRefs = new ArrayList<>(rawRefs.size());
             boolean changed = false;
             for (String ref : rawRefs) {
-                String resolved = resolveOrStageSingleMedia(upstream, interpolatedEndpointUrl, effective, ref, upstreamIsPublic, false);
+                String resolved = resolveOrStageSingleMedia(
+                        upstream, interpolatedEndpointUrl, configuredUploadUrl, effective, ref, upstreamIsPublic, false);
                 if (resolved != null && !resolved.isBlank()) {
                     resolvedRefs.add(resolved);
                     if (!resolved.equals(ref)) {
@@ -389,10 +405,13 @@ public class AiGatewayServiceImpl implements AiGatewayService {
         }
 
         if (drivingVideo != null) {
-            String resolvedVideo = resolveOrStageSingleMedia(upstream, interpolatedEndpointUrl, effective, drivingVideo, upstreamIsPublic, true);
+            String resolvedVideo = resolveOrStageSingleMedia(
+                    upstream, interpolatedEndpointUrl, configuredUploadUrl, effective, drivingVideo, upstreamIsPublic, true);
             if (resolvedVideo != null && !resolvedVideo.equals(drivingVideo)) {
                 effective.put("drivingVideoUrl", resolvedVideo);
                 effective.put("DRIVING_VIDEO_URL", resolvedVideo);
+                effective.put("referenceVideos", resolvedVideo.isBlank() ? Collections.emptyList() : List.of(resolvedVideo));
+                effective.put("REFERENCE_VIDEOS", resolvedVideo.isBlank() ? Collections.emptyList() : List.of(resolvedVideo));
                 effective.put("videoUrl", resolvedVideo);
                 effective.put("VIDEO_URL", resolvedVideo);
                 effective.put("motionVideoUrl", resolvedVideo);
@@ -405,6 +424,7 @@ public class AiGatewayServiceImpl implements AiGatewayService {
     private String resolveOrStageSingleMedia(
             AiUpstreamEndpoint upstream,
             String interpolatedEndpointUrl,
+            String configuredUploadUrl,
             Map<String, Object> params,
             String rawUrl,
             boolean upstreamIsPublic,
@@ -413,12 +433,48 @@ public class AiGatewayServiceImpl implements AiGatewayService {
         if (rawUrl == null || rawUrl.isBlank()) {
             return rawUrl;
         }
-        String candidate = publicMediaUrlResolver.toPublicUrl(rawUrl.trim());
+        String candidate = publicMediaUrlResolver != null
+                ? publicMediaUrlResolver.toPublicUrl(rawUrl.trim())
+                : rawUrl.trim();
         String lower = candidate.toLowerCase(Locale.ROOT);
-        if (lower.startsWith("data:") || publicMediaUrlResolver.isPublicHttpUrl(candidate)) {
+
+        // When node has explicit mediaUploadUrl (separate upload method required by upstream):
+        // always upload images via that endpoint unless candidate is already hosted on that upstream host.
+        if (configuredUploadUrl != null) {
+            if (isVideoField) {
+                return candidate;
+            }
+            if (isSameHost(candidate, configuredUploadUrl)) {
+                return candidate;
+            }
+            Path localFile = publicMediaUrlResolver != null ? publicMediaUrlResolver.resolveLocalUploadPath(candidate) : null;
+            if (localFile != null && Files.isRegularFile(localFile)
+                    && (publicMediaUrlResolver == null || publicMediaUrlResolver.isStageableImageFile(localFile))) {
+                String staged = stageLocalImageToUpstream(upstream, configuredUploadUrl, params, localFile);
+                if (staged != null && !staged.isBlank()) {
+                    return staged;
+                }
+            }
+            if (lower.startsWith("data:image/")) {
+                String staged = stageDataUriToUpstream(upstream, configuredUploadUrl, params, candidate);
+                if (staged != null && !staged.isBlank()) {
+                    return staged;
+                }
+            } else if ((lower.startsWith("http://") || lower.startsWith("https://"))
+                    && PublicMediaUrlResolver.isProbablyPublicHost(safeHost(candidate))) {
+                String staged = stageRemoteImageUrlToUpstream(upstream, configuredUploadUrl, params, candidate);
+                if (staged != null && !staged.isBlank()) {
+                    return staged;
+                }
+            }
             return candidate;
         }
-        if (!upstreamIsPublic) {
+
+        // Standard direct-URL path when upstream does NOT require a separate media upload URL:
+        if (lower.startsWith("data:") || (publicMediaUrlResolver != null && publicMediaUrlResolver.isPublicHttpUrl(candidate))) {
+            return candidate;
+        }
+        if (!upstreamIsPublic || publicMediaUrlResolver == null) {
             return candidate;
         }
 
@@ -473,6 +529,99 @@ public class AiGatewayServiceImpl implements AiGatewayService {
                     localFile.getFileName(), uploadUrl, ex.getMessage());
         }
         return null;
+    }
+
+    private String stageRemoteImageUrlToUpstream(
+            AiUpstreamEndpoint upstream,
+            String uploadUrl,
+            Map<String, Object> params,
+            String remoteImageUrl
+    ) {
+        try {
+            String cacheKey = uploadUrl + "|url|" + remoteImageUrl;
+            String cached = stagedUpstreamMediaCache.get(cacheKey);
+            if (cached != null && !cached.isBlank()) {
+                return cached;
+            }
+
+            byte[] bytes = upstreamHttpUtil.downloadRemoteBytes(remoteImageUrl);
+            if (bytes == null || bytes.length == 0 || bytes.length > 8L * 1024L * 1024L) {
+                log.warn("Skipped remote reference re-upload for '{}' (size invalid: {})",
+                        remoteImageUrl, bytes != null ? bytes.length : 0);
+                return null;
+            }
+            String filename = inferImageFilename(remoteImageUrl);
+            JsonNode resp = upstreamHttpUtil.executeMultipartBytesUpload(upstream, uploadUrl, params, bytes, filename);
+            String uploadedUrl = extractUploadedMediaUrl(resp, uploadUrl);
+            if (uploadedUrl != null && !uploadedUrl.isBlank()) {
+                stagedUpstreamMediaCache.put(cacheKey, uploadedUrl);
+                log.info("Staged external reference URL '{}' to upstream '{}' -> {}",
+                        remoteImageUrl, upstream.getName(), uploadedUrl);
+                return uploadedUrl;
+            }
+        } catch (Exception ex) {
+            log.warn("Failed to re-upload external reference URL '{}' to '{}': {}",
+                    remoteImageUrl, uploadUrl, ex.getMessage());
+        }
+        return null;
+    }
+
+    private String stageDataUriToUpstream(
+            AiUpstreamEndpoint upstream,
+            String uploadUrl,
+            Map<String, Object> params,
+            String dataUri
+    ) {
+        try {
+            int commaIdx = dataUri.indexOf(',');
+            if (commaIdx < 0) return null;
+            String meta = dataUri.substring(0, commaIdx).toLowerCase(Locale.ROOT);
+            if (!meta.contains(";base64")) return null;
+            byte[] bytes = Base64.getDecoder().decode(dataUri.substring(commaIdx + 1).trim());
+            if (bytes.length == 0 || bytes.length > 8L * 1024L * 1024L) {
+                return null;
+            }
+            String ext = meta.contains("jpeg") || meta.contains("jpg") ? "jpg"
+                    : meta.contains("webp") ? "webp"
+                    : meta.contains("gif") ? "gif" : "png";
+            JsonNode resp = upstreamHttpUtil.executeMultipartBytesUpload(upstream, uploadUrl, params, bytes, "reference." + ext);
+            return extractUploadedMediaUrl(resp, uploadUrl);
+        } catch (Exception ex) {
+            log.warn("Failed to upload base64 reference image to '{}': {}", uploadUrl, ex.getMessage());
+            return null;
+        }
+    }
+
+    private boolean isSameHost(String urlA, String urlB) {
+        String hostA = safeHost(urlA);
+        String hostB = safeHost(urlB);
+        return hostA != null && hostB != null && hostA.equalsIgnoreCase(hostB);
+    }
+
+    private String safeHost(String url) {
+        if (url == null || url.isBlank()) return null;
+        try {
+            return URI.create(url.trim()).getHost();
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private String inferImageFilename(String imageUrl) {
+        try {
+            String path = URI.create(imageUrl).getPath();
+            if (path != null) {
+                int slash = path.lastIndexOf('/');
+                String last = slash >= 0 ? path.substring(slash + 1) : path;
+                String lower = last.toLowerCase(Locale.ROOT);
+                if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+                        || lower.endsWith(".png") || lower.endsWith(".webp") || lower.endsWith(".gif")) {
+                    return last;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return "reference.png";
     }
 
     private String deriveMediaUploadUrl(String endpointUrl) {

@@ -772,8 +772,13 @@ public class AiJobServiceImpl implements AiJobService {
         params.put("REFERENCE_IMAGES", safeRefs);
         params.put("referenceImageUrl", firstRef);
         params.put("REFERENCE_IMAGE_URL", firstRef);
+        List<String> safeDrivingVideos = safeDrivingVideo.isBlank()
+                ? Collections.emptyList()
+                : List.of(safeDrivingVideo);
         params.put("drivingVideoUrl", safeDrivingVideo);
         params.put("DRIVING_VIDEO_URL", safeDrivingVideo);
+        params.put("referenceVideos", safeDrivingVideos);
+        params.put("REFERENCE_VIDEOS", safeDrivingVideos);
         params.put("videoUrl", safeDrivingVideo);
         params.put("VIDEO_URL", safeDrivingVideo);
         params.put("motionVideoUrl", safeDrivingVideo);

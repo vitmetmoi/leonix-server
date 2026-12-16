@@ -72,6 +72,9 @@ public class AiUpstreamEndpoint {
     @Column(name = "polling_url_template", length = 500)
     private String pollingUrlTemplate;
 
+    @Column(name = "media_upload_url", length = 500)
+    private String mediaUploadUrl;
+
     @Builder.Default
     @Column(name = "is_active", nullable = false)
     private Boolean isActive = true;

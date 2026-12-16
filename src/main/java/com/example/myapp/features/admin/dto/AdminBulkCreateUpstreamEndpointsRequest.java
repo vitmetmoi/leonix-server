@@ -33,6 +33,8 @@ public class AdminBulkCreateUpstreamEndpointsRequest {
 
     private String pollingUrlTemplate;
 
+    private String mediaUploadUrl;
+
     @Builder.Default
     private String httpMethod = "POST";
 

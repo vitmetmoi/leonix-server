@@ -405,6 +405,11 @@ public class AdminServiceImpl implements AdminService {
         endpoint.setWeight(request.getWeight() != null ? request.getWeight() : 100);
         endpoint.setEndpointUrl(request.getEndpointUrl());
         endpoint.setPollingUrlTemplate(request.getPollingUrlTemplate());
+        String cleanMediaUploadUrl = trimOrNull(request.getMediaUploadUrl());
+        if (cleanMediaUploadUrl != null) {
+            validateHttpUrl(cleanMediaUploadUrl, "Media Upload URL không hợp lệ");
+        }
+        endpoint.setMediaUploadUrl(truncateNullable(cleanMediaUploadUrl, 500));
         endpoint.setHttpMethod(request.getHttpMethod() != null ? request.getHttpMethod() : "POST");
         endpoint.setHeadersTemplate(request.getHeadersTemplate() != null ? request.getHeadersTemplate() : "{}");
         if (request.getApiKey() != null && !request.getApiKey().isBlank()) {
@@ -1445,6 +1450,7 @@ public class AdminServiceImpl implements AdminService {
                         nodeTpl.getWeight(),
                         nodeTpl.getEndpointUrl(),
                         nodeTpl.getPollingUrlTemplate(),
+                        nodeTpl.getMediaUploadUrl(),
                         nodeTpl.getHttpMethod(),
                         nodeTpl.getHeadersTemplate(),
                         nodeTpl.getApiKey(),
@@ -1695,6 +1701,7 @@ public class AdminServiceImpl implements AdminService {
                     request.getWeight(),
                     request.getEndpointUrl(),
                     request.getPollingUrlTemplate(),
+                    request.getMediaUploadUrl(),
                     request.getHttpMethod(),
                     request.getHeadersTemplate(),
                     request.getApiKey(),
@@ -1739,6 +1746,8 @@ public class AdminServiceImpl implements AdminService {
         String newEndpointUrl = trimOrNull(request.getEndpointUrl());
         boolean clearPolling = Boolean.TRUE.equals(request.getClearPollingUrl());
         String newPollingUrl = trimOrNull(request.getPollingUrlTemplate());
+        boolean clearMediaUpload = Boolean.TRUE.equals(request.getClearMediaUploadUrl());
+        String newMediaUploadUrl = trimOrNull(request.getMediaUploadUrl());
         String newName = trimOrNull(request.getName());
         String newMethod = trimOrNull(request.getHttpMethod());
         String newHeaders = trimOrNull(request.getHeadersTemplate());
@@ -1775,6 +1784,13 @@ public class AdminServiceImpl implements AdminService {
                 String resolvedPoll = replaceClusterPlaceholders(newPollingUrl, clusterName, clusterCode);
                 validateHttpUrl(resolvedPoll, "Polling URL template không hợp lệ");
                 ep.setPollingUrlTemplate(truncate(resolvedPoll.trim(), 500));
+            }
+            if (clearMediaUpload) {
+                ep.setMediaUploadUrl(null);
+            } else if (newMediaUploadUrl != null) {
+                String resolvedMediaUpload = replaceClusterPlaceholders(newMediaUploadUrl, clusterName, clusterCode);
+                validateHttpUrl(resolvedMediaUpload, "Media Upload URL không hợp lệ");
+                ep.setMediaUploadUrl(truncate(resolvedMediaUpload.trim(), 500));
             }
             if (newMethod != null) {
                 ep.setHttpMethod(truncate(newMethod.toUpperCase(Locale.ROOT), 10));
@@ -1893,6 +1909,7 @@ public class AdminServiceImpl implements AdminService {
             Integer weight,
             String rawEndpointUrl,
             String rawPollingUrl,
+            String rawMediaUploadUrl,
             String httpMethod,
             String headersTemplate,
             String apiKey,
@@ -1912,6 +1929,11 @@ public class AdminServiceImpl implements AdminService {
             validateHttpUrl(resolvedPollingUrl, "Polling URL template không hợp lệ");
         }
 
+        String resolvedMediaUploadUrl = replaceClusterPlaceholders(rawMediaUploadUrl, clusterName, clusterCode);
+        if (resolvedMediaUploadUrl != null && !resolvedMediaUploadUrl.isBlank()) {
+            validateHttpUrl(resolvedMediaUploadUrl, "Media Upload URL không hợp lệ");
+        }
+
         String defaultNodeName = "Node 1 - " + clusterName;
         String resolvedNodeName = replaceClusterPlaceholders(rawName, clusterName, clusterCode);
         String finalNodeName = truncate(trimOrDefault(resolvedNodeName, defaultNodeName), 150);
@@ -1925,6 +1947,7 @@ public class AdminServiceImpl implements AdminService {
                 .weight(weight != null ? weight : 100)
                 .endpointUrl(truncate(resolvedEndpointUrl.trim(), 500))
                 .pollingUrlTemplate(truncateNullable(trimOrNull(resolvedPollingUrl), 500))
+                .mediaUploadUrl(truncateNullable(trimOrNull(resolvedMediaUploadUrl), 500))
                 .httpMethod(truncate(trimOrDefault(httpMethod, "POST").toUpperCase(Locale.ROOT), 10))
                 .headersTemplate(trimOrDefault(headersTemplate, "{}"))
                 .apiKeyEncrypted(truncateNullable(trimOrNull(apiKey), 500))

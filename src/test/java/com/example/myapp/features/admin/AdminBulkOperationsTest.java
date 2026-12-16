@@ -283,6 +283,7 @@ class AdminBulkOperationsTest {
                         .httpMethod("POST")
                         .endpointUrl("https://api.jencastudio.com/v1/jobs")
                         .pollingUrlTemplate("https://api.jencastudio.com/v1/jobs/{task_id}")
+                        .mediaUploadUrl("https://api.jencastudio.com/v1/media/upload")
                         .apiKey("sk-initial")
                         .headersTemplate("{\"Authorization\":\"Bearer {{API_KEY}}\"}")
                         .requestBodyTemplate("{\"model\":\"{{MODEL}}\"}")
@@ -298,6 +299,7 @@ class AdminBulkOperationsTest {
         assertEquals(1, g1Eps.size());
         assertEquals(1, g2Eps.size());
         assertEquals("Jenca Node (dg-n1-" + uniq + ")", g1Eps.get(0).getName());
+        assertEquals("https://api.jencastudio.com/v1/media/upload", g1Eps.get(0).getMediaUploadUrl());
 
         // Simulate degraded node on g1
         g1Eps.get(0).setHealthStatus("DEGRADED");
@@ -312,6 +314,7 @@ class AdminBulkOperationsTest {
                         .weight(75)
                         .endpointUrl("https://api.jencastudio.com/v1/images")
                         .clearPollingUrl(true)
+                        .clearMediaUploadUrl(true)
                         .apiKey("sk-rotated-key")
                         .responseMapping("{\"output_url\":\"images[0]\"}")
                         .isActive(false)
@@ -324,6 +327,7 @@ class AdminBulkOperationsTest {
         AiUpstreamEndpoint updated2 = upstreamEndpointRepository.findById(g2Eps.get(0).getId()).orElseThrow();
         assertEquals("https://api.jencastudio.com/v1/images", updated1.getEndpointUrl());
         assertNull(updated1.getPollingUrlTemplate());
+        assertNull(updated1.getMediaUploadUrl());
         assertEquals("sk-rotated-key", updated1.getApiKeyEncrypted());
         assertEquals(2, updated1.getPriority());
         assertEquals(75, updated1.getWeight());

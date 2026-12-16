@@ -489,4 +489,153 @@ class UpstreamHttpUtilTest {
         assertTrue(res.getRenderedRequestBody().contains("https://api.leonixstudio.com/api/uploads/c37bc608-product.jpg"));
         mockServer.verify();
     }
+
+    @Test
+    void uploadsPublicReferenceImageWhenExplicitMediaUploadUrlConfiguredOnEndpoint(@TempDir Path tempDir) throws Exception {
+        Path localImg = tempDir.resolve("c37bc608-product.jpg");
+        Files.write(localImg, new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 1, 2, 3});
+
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer mockServer = MockRestServiceServer.createServer(restTemplate);
+        UpstreamHttpUtil util = new UpstreamHttpUtil(restTemplate);
+
+        AiModelRepository modelRepo = mock(AiModelRepository.class);
+        AiCapabilityRepository capRepo = mock(AiCapabilityRepository.class);
+        AiUpstreamEndpointRepository endpointRepo = mock(AiUpstreamEndpointRepository.class);
+        AiModelPricingRepository pricingRepo = mock(AiModelPricingRepository.class);
+        AiGatewayServiceImpl gateway = new AiGatewayServiceImpl(modelRepo, capRepo, endpointRepo, pricingRepo, util);
+        gateway.setPublicMediaUrlResolver(new PublicMediaUrlResolver("https://api.leonixstudio.com", "/api", tempDir.toString()));
+
+        AiDispatchGroup group = AiDispatchGroup.builder().id(11L).groupCode("dg-jenca-upload-req").name("Jenca Upload Required").build();
+        AiModel model = AiModel.builder().id("seedance_2.0").name("Seedance 2.0").provider("jencastudio").serviceType("VIDEO").build();
+        AiCapability cap = AiCapability.builder().id(21L).model(model).capabilityCode("i2v").dispatchGroup(group).isActive(true).build();
+        AiUpstreamEndpoint endpoint = AiUpstreamEndpoint.builder()
+                .id(31L)
+                .dispatchGroup(group)
+                .name("Jenca Explicit Upload Node")
+                .priority(1)
+                .weight(100)
+                .httpMethod("POST")
+                .endpointUrl("https://api.jencastudio.com/v1/jobs")
+                .pollingUrlTemplate("https://api.jencastudio.com/v1/jobs/{task_id}")
+                .mediaUploadUrl("https://api.jencastudio.com/v1/media/upload")
+                .apiKeyEncrypted("jenca_sk_test_123")
+                .headersTemplate("{\"Authorization\":\"Bearer {{API_KEY}}\",\"Content-Type\":\"application/json\"}")
+                .requestBodyTemplate("{\"model\":\"{{MODEL}}\",\"prompt\":\"{{PROMPT}}\",\"mode\":\"{{MODE}}\",\"referenceImages\":\"{{REFERENCE_IMAGES}}\"}")
+                .responseMapping("{\"job_id\":\"jobId\",\"status\":\"status\"}")
+                .pollResponseMapping("{}")
+                .isActive(true)
+                .healthStatus("HEALTHY")
+                .consecutiveFailures(0)
+                .build();
+
+        when(capRepo.findByModelIdAndCapabilityCodeAndIsActiveTrue("seedance_2.0", "i2v")).thenReturn(Optional.of(cap));
+        when(endpointRepo.findByDispatchGroupIdAndIsActiveTrueOrderByPriorityAsc(11L)).thenReturn(List.of(endpoint));
+        when(endpointRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        // Even though app.public-base-url resolved /api/uploads/... -> https://api.leonixstudio.com/api/uploads/...,
+        // explicit mediaUploadUrl MUST force uploading via /v1/media/upload first.
+        mockServer.expect(requestTo("https://api.jencastudio.com/v1/media/upload"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Authorization", "Bearer jenca_sk_test_123"))
+                .andRespond(withSuccess("{\"key\":\"uploads/12/6b1e.png\",\"url\":\"https://api.jencastudio.com/media/uploads/12/6b1e.png\"}", MediaType.APPLICATION_JSON));
+
+        mockServer.expect(requestTo("https://api.jencastudio.com/v1/jobs"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("""
+                        {
+                          "model": "seedance_2.0",
+                          "prompt": "The bottle turns left",
+                          "mode": "i2v",
+                          "referenceImages": ["https://api.jencastudio.com/media/uploads/12/6b1e.png"]
+                        }
+                        """, true))
+                .andRespond(withSuccess("{\"jobId\":\"job_upload_1\",\"status\":\"QUEUED\"}", MediaType.APPLICATION_JSON));
+
+        UpstreamExecutionResult res = gateway.dispatchWithFallback("seedance_2.0", "i2v", Map.of(
+                "MODEL", "seedance_2.0",
+                "PROMPT", "The bottle turns left",
+                "MODE", "i2v",
+                "REFERENCE_IMAGES", List.of("/api/uploads/c37bc608-product.jpg")
+        ));
+
+        assertTrue(res.isSuccess());
+        assertTrue(res.getRenderedRequestBody().contains("https://api.jencastudio.com/media/uploads/12/6b1e.png"));
+        mockServer.verify();
+    }
+
+    @Test
+    void reuploadsExternalHttpsReferenceAndSkipsAlreadyHostedUrlsWhenMediaUploadUrlSet(@TempDir Path tempDir) throws Exception {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer mockServer = MockRestServiceServer.createServer(restTemplate);
+        UpstreamHttpUtil util = new UpstreamHttpUtil(restTemplate);
+
+        AiModelRepository modelRepo = mock(AiModelRepository.class);
+        AiCapabilityRepository capRepo = mock(AiCapabilityRepository.class);
+        AiUpstreamEndpointRepository endpointRepo = mock(AiUpstreamEndpointRepository.class);
+        AiModelPricingRepository pricingRepo = mock(AiModelPricingRepository.class);
+        AiGatewayServiceImpl gateway = new AiGatewayServiceImpl(modelRepo, capRepo, endpointRepo, pricingRepo, util);
+        gateway.setPublicMediaUrlResolver(new PublicMediaUrlResolver("https://api.leonixstudio.com", "/api", tempDir.toString()));
+
+        AiDispatchGroup group = AiDispatchGroup.builder().id(12L).groupCode("dg-jenca-reup").name("Jenca Reupload").build();
+        AiModel model = AiModel.builder().id("seedance_2.0").name("Seedance 2.0").provider("jencastudio").serviceType("VIDEO").build();
+        AiCapability cap = AiCapability.builder().id(22L).model(model).capabilityCode("i2v").dispatchGroup(group).isActive(true).build();
+        AiUpstreamEndpoint endpoint = AiUpstreamEndpoint.builder()
+                .id(32L)
+                .dispatchGroup(group)
+                .name("Jenca Node")
+                .priority(1)
+                .weight(100)
+                .httpMethod("POST")
+                .endpointUrl("https://api.jencastudio.com/v1/jobs")
+                .mediaUploadUrl("https://api.jencastudio.com/v1/media/upload")
+                .apiKeyEncrypted("jenca_sk_test_123")
+                .headersTemplate("{\"Authorization\":\"Bearer {{API_KEY}}\",\"Content-Type\":\"application/json\"}")
+                .requestBodyTemplate("{\"model\":\"{{MODEL}}\",\"referenceImages\":\"{{REFERENCE_IMAGES}}\"}")
+                .responseMapping("{\"job_id\":\"jobId\"}")
+                .pollResponseMapping("{}")
+                .isActive(true)
+                .healthStatus("HEALTHY")
+                .consecutiveFailures(0)
+                .build();
+
+        when(capRepo.findByModelIdAndCapabilityCodeAndIsActiveTrue("seedance_2.0", "i2v")).thenReturn(Optional.of(cap));
+        when(endpointRepo.findByDispatchGroupIdAndIsActiveTrueOrderByPriorityAsc(12L)).thenReturn(List.of(endpoint));
+        when(endpointRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        // 1. Third-party CDN image gets fetched and uploaded once to /v1/media/upload;
+        // 2. Existing api.jencastudio.com URL is preserved directly without re-uploading.
+        mockServer.expect(requestTo("https://cdn.example.com/bag.png"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 1, 2}, MediaType.IMAGE_PNG));
+
+        mockServer.expect(requestTo("https://api.jencastudio.com/v1/media/upload"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Authorization", "Bearer jenca_sk_test_123"))
+                .andRespond(withSuccess("{\"url\":\"https://api.jencastudio.com/media/uploads/12/from-cdn.png\"}", MediaType.APPLICATION_JSON));
+
+        mockServer.expect(requestTo("https://api.jencastudio.com/v1/jobs"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("""
+                        {
+                          "model": "seedance_2.0",
+                          "referenceImages": [
+                            "https://api.jencastudio.com/media/uploads/12/from-cdn.png",
+                            "https://api.jencastudio.com/media/uploads/12/already-hosted.png"
+                          ]
+                        }
+                        """, true))
+                .andRespond(withSuccess("{\"jobId\":\"job_reup_1\"}", MediaType.APPLICATION_JSON));
+
+        UpstreamExecutionResult res = gateway.dispatchWithFallback("seedance_2.0", "i2v", Map.of(
+                "MODEL", "seedance_2.0",
+                "REFERENCE_IMAGES", List.of(
+                        "https://cdn.example.com/bag.png",
+                        "https://api.jencastudio.com/media/uploads/12/already-hosted.png"
+                )
+        ));
+
+        assertTrue(res.isSuccess());
+        mockServer.verify();
+    }
 }

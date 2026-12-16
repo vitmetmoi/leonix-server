@@ -5,15 +5,19 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestTemplate;
 
@@ -69,6 +73,48 @@ public class UpstreamHttpUtil {
             Map<String, Object> params,
             Path filePath
     ) {
+        return executeMultipartWithRetry(
+                endpoint,
+                uploadUrl,
+                params,
+                new FileSystemResource(filePath),
+                filePath.getFileName().toString()
+        );
+    }
+
+    /**
+     * Upload in-memory image bytes to an upstream multipart media endpoint using the endpoint's
+     * authentication headers and respecting HTTP 429 {@code Retry-After} once.
+     */
+    public JsonNode executeMultipartBytesUpload(
+            AiUpstreamEndpoint endpoint,
+            String uploadUrl,
+            Map<String, Object> params,
+            byte[] bytes,
+            String filename
+    ) {
+        String safeName = (filename != null && !filename.isBlank()) ? filename : "reference.png";
+        ByteArrayResource resource = new ByteArrayResource(bytes) {
+            @Override
+            public String getFilename() {
+                return safeName;
+            }
+        };
+        return executeMultipartWithRetry(endpoint, uploadUrl, params, resource, safeName);
+    }
+
+    public byte[] downloadRemoteBytes(String fileUrl) {
+        ResponseEntity<byte[]> resp = restTemplate.exchange(fileUrl, HttpMethod.GET, HttpEntity.EMPTY, byte[].class);
+        return resp.getBody();
+    }
+
+    private JsonNode executeMultipartWithRetry(
+            AiUpstreamEndpoint endpoint,
+            String uploadUrl,
+            Map<String, Object> params,
+            org.springframework.core.io.Resource fileResource,
+            String filename
+    ) {
         HttpHeaders headers = buildHeaders(endpoint, params);
         headers.remove(HttpHeaders.CONTENT_TYPE);
         headers.remove("content-type");
@@ -79,13 +125,64 @@ public class UpstreamHttpUtil {
             headers.setBearerAuth(endpoint.getApiKeyEncrypted());
         }
 
+        HttpHeaders partHeaders = new HttpHeaders();
+        partHeaders.setContentDisposition(ContentDisposition.formData().name("file").filename(filename).build());
+        MediaType partMediaType = guessImageMediaType(filename);
+        if (partMediaType != null) {
+            partHeaders.setContentType(partMediaType);
+        }
+
         MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
-        body.add("file", new FileSystemResource(filePath));
+        body.add("file", new HttpEntity<>(fileResource, partHeaders));
 
         HttpEntity<MultiValueMap<String, Object>> entity = new HttpEntity<>(body, headers);
-        ResponseEntity<String> resp = exchangeWithTransientRetry(
-                endpoint.getName() + " [media-upload]", uploadUrl, HttpMethod.POST, entity);
-        return parse(resp.getBody());
+        String callLabel = endpoint.getName() + " [media-upload]";
+
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            try {
+                ResponseEntity<String> resp = exchangeWithTransientRetry(callLabel, uploadUrl, HttpMethod.POST, entity);
+                return parse(resp.getBody());
+            } catch (HttpClientErrorException ex) {
+                if (attempt == 1 && ex.getStatusCode() == HttpStatus.TOO_MANY_REQUESTS) {
+                    long delaySeconds = parseRetryAfterSeconds(ex.getResponseHeaders());
+                    log.warn("Upstream '{}' returned 429 on media upload, waiting {}s before retry",
+                            endpoint.getName(), delaySeconds);
+                    try {
+                        Thread.sleep(delaySeconds * 1000L);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        throw ex;
+                    }
+                    continue;
+                }
+                throw ex;
+            }
+        }
+        throw new IllegalStateException("Unexpected retry termination for media upload " + uploadUrl);
+    }
+
+    private long parseRetryAfterSeconds(HttpHeaders headers) {
+        if (headers != null) {
+            String raw = headers.getFirst(HttpHeaders.RETRY_AFTER);
+            if (raw != null && !raw.isBlank()) {
+                try {
+                    long parsed = Long.parseLong(raw.trim());
+                    return Math.max(1L, Math.min(10L, parsed));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        return 2L;
+    }
+
+    private MediaType guessImageMediaType(String filename) {
+        if (filename == null) return MediaType.IMAGE_PNG;
+        String lower = filename.toLowerCase(java.util.Locale.ROOT);
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return MediaType.IMAGE_JPEG;
+        if (lower.endsWith(".webp")) return MediaType.valueOf("image/webp");
+        if (lower.endsWith(".gif")) return MediaType.IMAGE_GIF;
+        if (lower.endsWith(".png")) return MediaType.IMAGE_PNG;
+        return MediaType.APPLICATION_OCTET_STREAM;
     }
 
     private ResponseEntity<String> exchangeWithTransientRetry(

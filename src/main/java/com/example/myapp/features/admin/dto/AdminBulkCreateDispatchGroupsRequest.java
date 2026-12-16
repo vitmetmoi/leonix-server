@@ -60,6 +60,7 @@ public class AdminBulkCreateDispatchGroupsRequest {
         private Integer weight = 100;
         private String endpointUrl;
         private String pollingUrlTemplate;
+        private String mediaUploadUrl;
         @Builder.Default
         private String httpMethod = "POST";
         @Builder.Default
