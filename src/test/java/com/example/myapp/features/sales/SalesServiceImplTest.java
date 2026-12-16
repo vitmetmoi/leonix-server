@@ -581,8 +581,9 @@ class SalesServiceImplTest {
                 .build();
         SalesStoryboardResponse created = salesService.createStoryboard(user, createReq);
 
-        // Default ("placeholder") contains product label reserve instructions
-        assertTrue(created.getScenes().get(0).getVisualPrompt().contains("PRODUCT LABEL — RESERVE CLEAN SPACE"));
+        // Default is now "preserve": omits product-label reserve/logo instructions out of the box
+        assertEquals("preserve", created.getTvcSettings().getLogoMode());
+        assertFalse(created.getScenes().get(0).getVisualPrompt().contains("PRODUCT LABEL — RESERVE CLEAN SPACE"));
 
         SalesStoryboard stored = SalesStoryboard.builder()
                 .id(12L)
@@ -637,7 +638,55 @@ class SalesServiceImplTest {
             assertFalse(lower.contains("original product logo"), "Should remove original product logo text: " + p);
             assertFalse(lower.contains("packaging graphics"), "Should remove packaging graphics text: " + p);
             assertFalse(lower.contains("logo / cta"), "Should remove logo/CTA text: " + p);
+            assertFalse(lower.contains("khung hero"), "Should remove hero zone text: " + p);
+            assertFalse(lower.contains("no drawn logo"), "Should remove drawn logo text: " + p);
         }
         assertTrue(updated.getScenes().get(0).getVisualPrompt().contains("PRODUCT REFERENCE LOCK — HIGHEST PRIORITY"));
+
+        // Also verify legacy Shot 4 placeholder text saved on FAILED scene is stripped cleanly on update & mapToResponse
+        stored.setScenesJson("[{\"sceneNumber\":1,\"title\":\"Single 10s\",\"visualPrompt\":\"Shot 4 (8s–10s, CTA, close-up, 50mm feel, static hero hold with a clean label area for the logo added in post): Woman. Hero product — Sản phẩm tham chiếu. product hero hold, shallow DOF, no on-screen text. Constraints: clean unobstructed packaging label area reserved for a real logo in post, no on-screen text and no drawn logos, stable product geometry, no deformation or flicker. Environment: same world lock. Beat intent: Giữ khung hero sạch cho logo / CTA overlay. Product packaging keeps a clean, unobstructed front label area; do not draw any logo, wordmark or brand lettering.\",\"stillStatus\":\"NONE\",\"status\":\"FAILED\",\"progress\":0}]");
+        SalesStoryboardResponse syncedFailed = salesService.updateTvcSettings(
+                user,
+                created.getStoryboardUuid(),
+                SalesTvcSettingsDto.builder().logoMode("preserve").build()
+        );
+        String failedPromptLower = syncedFailed.getScenes().get(0).getVisualPrompt().toLowerCase(java.util.Locale.ROOT);
+        assertFalse(failedPromptLower.contains("clean label area"));
+        assertFalse(failedPromptLower.contains("khung hero"));
+        assertFalse(failedPromptLower.contains("no drawn logo"));
+    }
+
+    @Test
+    void createStoryboard_autoGeneratesSpokenCtaForHookSpBenefitCtaTemplateWithoutCtaInput() {
+        when(aiModelRepository.findById("xai/grok-imagine-video")).thenReturn(Optional.of(videoModel));
+        when(aiGatewayService.calculatePrice(eq("xai/grok-imagine-video"), anyString(), any(), any(), any()))
+                .thenReturn(BigDecimal.valueOf(700));
+        when(scriptConfigRepository.findByConfigKey("DEFAULT")).thenReturn(Optional.empty());
+        when(storyboardRepository.save(any(SalesStoryboard.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(walletService.getWalletResponse(user))
+                .thenReturn(WalletResponse.builder().available(BigDecimal.valueOf(10000)).build());
+
+        // User does NOT pass ctaText manually — only picks hook-sp-benefit-cta + sellingPrice + USP
+        CreateSalesStoryboardRequest req = CreateSalesStoryboardRequest.builder()
+                .productName("Túi xách da bò")
+                .productImages(List.of("/api/uploads/bag.png"))
+                .sellingPrice("145000")
+                .uspText("Chất liệu da bò cực bền, đã được kiểm chứng theo năm tháng.")
+                .sceneCount(1)
+                .templateId("hook-sp-benefit-cta")
+                .modelId("xai/grok-imagine-video")
+                .duration("10s")
+                .build();
+
+        SalesStoryboardResponse res = salesService.createStoryboard(user, req);
+
+        assertEquals("Chốt ngay, chỉ 145 nghìn.", res.getTvcSettings().getCtaText());
+        assertEquals(
+                "Chất liệu da bò cực bền, đã được kiểm chứng theo năm tháng. Chốt ngay, chỉ 145 nghìn.",
+                res.getScenes().get(0).getVoiceoverText()
+        );
+        assertTrue(res.getScenes().get(0).getVisualPrompt().contains(
+                "Say: \"Chất liệu da bò cực bền, đã được kiểm chứng theo năm tháng. Chốt ngay, chỉ 145 nghìn.\""
+        ));
     }
 }

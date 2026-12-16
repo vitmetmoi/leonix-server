@@ -24,6 +24,7 @@ public class CreateSalesStoryboardRequest {
     private String sellingPrice;
     private String originalPrice;
     private String uspText;
+    private String ctaText;
 
     @Builder.Default
     private String scriptStyle = "ugc-review";

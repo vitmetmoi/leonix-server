@@ -18,7 +18,7 @@ public class SalesTvcSettingsDto {
     private String productAnchor;
 
     @Builder.Default
-    private String logoMode = "placeholder"; // placeholder | preserve
+    private String logoMode = "preserve"; // preserve | placeholder
     private String logoUrl;
 
     @Builder.Default

@@ -520,7 +520,7 @@ public final class SalesPromptCatalog {
                 .characterDesc(defaultChar)
                 .worldDesc(tpl.defaultWorld())
                 .productAnchor("upright, accurate geometry/materials/silhouette from the reference photo")
-                .logoMode("placeholder")
+                .logoMode("preserve")
                 .logoPosition("bottom-right")
                 .logoWidthPct(16)
                 .voiceBrief("Warm confident Vietnamese commercial VO, calm pace")
@@ -531,7 +531,7 @@ public final class SalesPromptCatalog {
                 .ttsSpeed(1.0)
                 .ttsPitch(0.0)
                 .ttsEmotion("None")
-                .ctaText("Mua ngay")
+                .ctaText(resolveDefaultTvcCta(req, tpl))
                 .exportAspectRatio(req != null ? nonBlankOrDefault(req.getAspectRatio(), "9:16") : "9:16")
                 .allowTextOnVideo(false)
                 .sequentialFrameChain(true)
@@ -598,6 +598,7 @@ public final class SalesPromptCatalog {
                 2. Trả về đúng số lượng phần tử trong mảng scenes bằng sceneCount được yêu cầu.
                 3. Mỗi visualPrompt viết bằng tiếng Anh súc tích (35-70 từ), giàu tính điện ảnh, nhấn mạnh giữ đúng ngoại hình sản phẩm từ ảnh tham chiếu, tuyệt đối không vẽ giao diện TikTok hay chữ lỗi.
                 4. Mỗi voiceoverText viết bằng tiếng Việt tự nhiên (1-3 câu ngắn), khớp thời lượng cảnh, không dùng ký tự markdown.
+                5. Nếu người dùng cung cấp CTA chốt đơn, hãy đưa nguyên văn hoặc kết thúc lời thoại voiceover cuối cùng bằng câu CTA đó một cách tự nhiên.
                 """;
     }
 
@@ -611,7 +612,10 @@ public final class SalesPromptCatalog {
         sb.append("- Số ảnh sản phẩm tham chiếu: ").append(req.getProductImages() != null ? req.getProductImages().size() : 0).append("\n");
         sb.append("- Số ảnh mẫu/bối cảnh kèm theo: ").append(req.getContextImages() != null ? req.getContextImages().size() : 0).append("\n");
 
-        boolean hasSalesInfo = isNotBlank(req.getSellingPrice()) || isNotBlank(req.getOriginalPrice()) || isNotBlank(req.getUspText());
+        boolean hasSalesInfo = isNotBlank(req.getSellingPrice())
+                || isNotBlank(req.getOriginalPrice())
+                || isNotBlank(req.getUspText())
+                || isNotBlank(req.getCtaText());
         if (hasSalesInfo) {
             if (isNotBlank(req.getSellingPrice())) {
                 sb.append("- Giá bán hiện tại: ").append(req.getSellingPrice().trim()).append("đ\n");
@@ -622,12 +626,24 @@ public final class SalesPromptCatalog {
             if (isNotBlank(req.getUspText())) {
                 sb.append("- Lợi ích chính (USP):\n").append(req.getUspText().trim()).append("\n");
             }
+            if (isNotBlank(req.getCtaText())) {
+                sb.append("- CTA chốt đơn mong muốn: ").append(req.getCtaText().trim()).append("\n");
+            }
         } else {
             sb.append("- Thông tin bán hàng: Không cung cấp giá hoặc USP -> TUYỆT ĐỐI không nhắc giá, giảm giá, review ảo.\n");
         }
 
+        TemplateSpec tpl = resolveTemplate(req.getTemplateId());
         sb.append("- Phong cách kịch bản: ").append(resolveStyleLabel(req.getScriptStyle())).append("\n");
-        sb.append("- Mẫu khung cảnh (Template): ").append(resolveTemplateTitle(req.getTemplateId())).append("\n");
+        sb.append("- Mẫu khung cảnh (Template): ").append(tpl.title()).append("\n");
+        if (isCtaTemplate(tpl)) {
+            String hintCta = resolveAutoCta(req, tpl);
+            sb.append("- Mẫu có nhịp CTA chốt đơn: tự động kết thúc lời thoại cuối bằng CTA chốt đơn tự nhiên");
+            if (hintCta != null) {
+                sb.append(" (vd: \"").append(hintCta).append("\")");
+            }
+            sb.append(".\n");
+        }
         sb.append("- Số cảnh cần xuất (sceneCount): ").append(req.getSceneCount() != null ? req.getSceneCount() : 1).append("\n");
         sb.append("- Thời lượng mỗi cảnh: ").append(targetSeconds).append(" giây\n");
         sb.append("- Tỉ lệ khung hình: ").append(nonBlankOrDefault(req.getAspectRatio(), "9:16")).append("\n");
@@ -980,26 +996,49 @@ public final class SalesPromptCatalog {
         String product = nonBlankOrDefault(req.getProductName(), "sản phẩm nổi bật");
         TemplateSpec tpl = resolveTemplate(req.getTemplateId());
         String firstUsp = extractFirstLine(req.getUspText());
+        String uspSummary = joinUspSentences(req.getUspText());
+        String customCta = isNotBlank(req.getCtaText()) ? ensureSentenceEnds(req.getCtaText().trim()) : null;
+        String autoCta = customCta != null ? customCta : resolveAutoCta(req, tpl);
         boolean hasPrice = isNotBlank(req.getSellingPrice());
+        boolean hasExplicitCta = autoCta != null;
 
         List<SalesSceneDto> scenes = new ArrayList<>();
         if (sceneCount == 1) {
             StringBuilder vo = new StringBuilder();
-            vo.append("Mọi người đang tìm ").append(product).append(" dùng hằng ngày thì xem hết clip này nha. ");
-            if (firstUsp != null) {
-                vo.append("Điểm ăn tiền nhất là ").append(firstUsp).append(". ");
+            if (uspSummary != null && hasExplicitCta) {
+                vo.append(uspSummary);
+                if (hasPrice && !containsPriceMention(uspSummary) && !containsPriceMention(autoCta)) {
+                    vo.append(" Giá chỉ ").append(req.getSellingPrice().trim()).append("đ.");
+                }
+                vo.append(" ").append(autoCta);
+            } else {
+                vo.append("Mọi người đang tìm ").append(product).append(" dùng hằng ngày thì xem hết clip này nha. ");
+                if (firstUsp != null) {
+                    vo.append("Điểm ăn tiền nhất là ").append(firstUsp).append(". ");
+                }
+                if (hasExplicitCta) {
+                    if (hasPrice && !containsPriceMention(autoCta)) {
+                        vo.append("Giá chỉ ").append(req.getSellingPrice().trim()).append("đ. ");
+                    }
+                    vo.append(autoCta);
+                } else {
+                    if (hasPrice) {
+                        vo.append("Giá chỉ ").append(req.getSellingPrice().trim()).append("đ, ");
+                    }
+                    vo.append("bấm xem ngay ở giỏ hàng góc trái nhé!");
+                }
             }
-            if (hasPrice) {
-                vo.append("Giá chỉ ").append(req.getSellingPrice().trim()).append("đ, ");
-            }
-            vo.append("bấm xem ngay ở giỏ hàng góc trái nhé!");
+
+            String onScreen = hasExplicitCta && isCtaTemplate(tpl)
+                    ? autoCta.replaceFirst("[.!?…]+$", "")
+                    : (hasPrice ? product + " · " + req.getSellingPrice().trim() + "đ" : product);
 
             scenes.add(SalesSceneDto.builder()
                     .sceneNumber(1)
                     .title("Single " + perSceneSeconds + "s · " + tpl.title())
                     .visualPrompt(tpl.beats().get(0).visual() + "; " + tpl.beats().get(1).visual())
                     .voiceoverText(vo.toString())
-                    .onScreenText(hasPrice ? product + " · " + req.getSellingPrice().trim() + "đ" : product)
+                    .onScreenText(onScreen)
                     .cameraDirection(tpl.cameraGrammar())
                     .durationSeconds(perSceneSeconds)
                     .referenceImages(combinedRefs)
@@ -1016,18 +1055,28 @@ public final class SalesPromptCatalog {
         for (int i = 0; i < sceneCount; i++) {
             BeatSpec beat = tpl.beats().get(Math.min(i, tpl.beats().size() - 1));
             String vo = beat.defaultVoiceover();
-            if (i == 1 && firstUsp != null) {
-                vo = "Điểm mình ưng nhất là " + firstUsp + ".";
-            } else if (i == sceneCount - 1 && hasPrice) {
-                vo = "Hiện đang có mức giá " + req.getSellingPrice().trim() + "đ, bấm đặt ngay kẻo lỡ nhé!";
+            if (i == 1 && uspSummary != null) {
+                vo = hasExplicitCta ? uspSummary : ("Điểm mình ưng nhất là " + firstUsp + ".");
+            } else if (i == sceneCount - 1) {
+                if (hasExplicitCta) {
+                    vo = (hasPrice && !containsPriceMention(autoCta))
+                            ? ("Hiện đang có mức giá " + req.getSellingPrice().trim() + "đ. " + autoCta)
+                            : autoCta;
+                } else if (hasPrice) {
+                    vo = "Hiện đang có mức giá " + req.getSellingPrice().trim() + "đ, bấm đặt ngay kẻo lỡ nhé!";
+                }
             }
+
+            String sceneOnScreen = (i == sceneCount - 1 && hasExplicitCta)
+                    ? autoCta.replaceFirst("[.!?…]+$", "")
+                    : (i == sceneCount - 1 && hasPrice ? product + " · " + req.getSellingPrice().trim() + "đ" : beat.phase());
 
             scenes.add(SalesSceneDto.builder()
                     .sceneNumber(i + 1)
                     .title("Cảnh " + (i + 1) + " · " + beat.phase())
                     .visualPrompt(beat.visual())
                     .voiceoverText(vo)
-                    .onScreenText(i == sceneCount - 1 && hasPrice ? product + " · " + req.getSellingPrice().trim() + "đ" : beat.phase())
+                    .onScreenText(sceneOnScreen)
                     .cameraDirection(beat.camera())
                     .durationSeconds(perSceneSeconds)
                     .referenceImages(combinedRefs)
@@ -1042,20 +1091,34 @@ public final class SalesPromptCatalog {
         return scenes;
     }
 
-    private static String stripLogoLanguageIfPreserve(String raw, boolean preserveLogo) {
+    public static String stripLogoLanguageIfPreserve(String raw, boolean preserveLogo) {
         if (!preserveLogo || raw == null || raw.isBlank()) {
             return raw;
         }
         String cleaned = raw
+                .replace("PRODUCT LABEL — RESERVE CLEAN SPACE: never draw, invent, approximate, redraw or guess any brand logo, emblem, wordmark, monogram or brand lettering. Keep the product's front label area clean, flat, evenly lit, low-detail and free of text, so a real logo can be composited there in post.", "")
+                .replace(", front label area clean and unobstructed for a real logo composited in post, no drawn logo or wordmark", "")
+                .replace("Hero product locked, clean unobstructed packaging label area reserved for a real logo in post, no on-screen text.", "Hero product locked, sharp product silhouette and surface details, no extra on-screen text.")
                 .replace("with a clean label area for the logo added in post", "")
+                .replace("clean unobstructed packaging label area reserved for a real logo in post, no on-screen text and no drawn logos", "no extra on-screen text")
+                .replace("clean unobstructed packaging label area reserved for a real logo in post, ", "")
+                .replace("no drawn logos, ", "")
+                .replace("Product packaging keeps a clean, unobstructed front label area; do not draw any logo, wordmark or brand lettering.", "")
+                .replace("Leave the front label area clean and unobstructed; do not draw any logo, wordmark, emblem or brand text — the real logo is added in post.", "")
+                .replace("Reserve clean unobstructed front label area on product pack, no drawn text or logos.", "")
+                .replace("Giữ khung hero sạch cho logo / CTA overlay", "Khung hình chốt CTA cuối clip")
+                .replace("Giữ khung hero sạch cho cảnh chốt CTA", "Khung hình chốt CTA cuối clip")
+                .replace("cho logo / CTA overlay", "cho cảnh chốt CTA")
+                .replace("Hero packshot rõ bao bì, label hướng máy", "Hero packshot rõ nét cận cảnh")
                 .replace("beside tidy setup with clean label area", "beside tidy setup")
                 .replace("with clean label area", "")
                 .replace("with clean label zone", "")
                 .replace(", clean label area,", ",")
                 .replace("clean label area", "")
-                .replace("cho logo / CTA overlay", "cho cảnh chốt CTA")
-                .replaceAll("\\s{2,}", " ")
-                .replaceAll("\\s+,", ",")
+                .replace("label-area placement, ", "")
+                .replaceAll(" +([,.)])", "$1")
+                .replaceAll(" {2,}", " ")
+                .replaceAll(" *\\n *", "\n")
                 .trim();
         return cleaned.isBlank() ? "static hero hold" : cleaned;
     }
@@ -1067,6 +1130,91 @@ public final class SalesPromptCatalog {
             if (!trimmed.isBlank()) return trimmed;
         }
         return null;
+    }
+
+    private static String joinUspSentences(String text) {
+        if (text == null || text.isBlank()) return null;
+        StringBuilder out = new StringBuilder();
+        for (String line : text.split("\\R")) {
+            String cleaned = line.trim().replaceFirst("^[-*•]+\\s*", "");
+            if (cleaned.isBlank()) continue;
+            if (!out.isEmpty()) out.append(" ");
+            out.append(ensureSentenceEnds(cleaned));
+        }
+        return out.isEmpty() ? null : out.toString();
+    }
+
+    private static String ensureSentenceEnds(String text) {
+        String s = text.trim();
+        if (s.isEmpty()) return s;
+        char last = s.charAt(s.length() - 1);
+        if (last == '.' || last == '!' || last == '?' || last == '…') {
+            return s;
+        }
+        return s + ".";
+    }
+
+    private static String resolveDefaultTvcCta(CreateSalesStoryboardRequest req, TemplateSpec tpl) {
+        if (req != null && isNotBlank(req.getCtaText())) {
+            return req.getCtaText().trim();
+        }
+        if (req != null && isCtaTemplate(tpl) && isNotBlank(req.getSellingPrice())) {
+            String auto = formatSpokenPriceCta(req.getSellingPrice());
+            if (auto != null) return auto;
+        }
+        return "Mua ngay";
+    }
+
+    private static boolean isCtaTemplate(TemplateSpec tpl) {
+        if (tpl == null) return false;
+        if ("hook-sp-benefit-cta".equalsIgnoreCase(tpl.id())) return true;
+        if (tpl.title() != null && tpl.title().toUpperCase(Locale.ROOT).contains("CTA")) return true;
+        if (tpl.arc() != null && tpl.arc().toUpperCase(Locale.ROOT).contains("CTA")) return true;
+        return tpl.beats() != null && !tpl.beats().isEmpty()
+                && tpl.beats().get(tpl.beats().size() - 1).phase() != null
+                && tpl.beats().get(tpl.beats().size() - 1).phase().toUpperCase(Locale.ROOT).contains("CTA");
+    }
+
+    private static String resolveAutoCta(CreateSalesStoryboardRequest req, TemplateSpec tpl) {
+        if (req == null || !isCtaTemplate(tpl)) {
+            return null;
+        }
+        if (isNotBlank(req.getSellingPrice())) {
+            String spoken = formatSpokenPriceCta(req.getSellingPrice());
+            if (spoken != null) return spoken;
+        }
+        return "Chốt ngay ở giỏ hàng góc trái hôm nay nhé!";
+    }
+
+    private static String formatSpokenPriceCta(String rawPrice) {
+        if (!isNotBlank(rawPrice)) return null;
+        String trimmed = rawPrice.trim();
+        String digitsOnly = trimmed.replaceAll("[^0-9]", "");
+        if (!digitsOnly.isEmpty()) {
+            try {
+                long amount = Long.parseLong(digitsOnly);
+                if (amount >= 1_000_000L && amount % 1_000_000L == 0L) {
+                    return "Chốt ngay, chỉ " + (amount / 1_000_000L) + " triệu.";
+                }
+                if (amount >= 1_000L && amount < 1_000_000L && amount % 1_000L == 0L) {
+                    return "Chốt ngay, chỉ " + (amount / 1_000L) + " nghìn.";
+                }
+                if (amount > 0) {
+                    return "Chốt ngay, chỉ " + trimmed + (trimmed.toLowerCase(Locale.ROOT).endsWith("đ") ? "." : "đ.");
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return "Chốt ngay, chỉ " + ensureSentenceEnds(trimmed);
+    }
+
+    private static boolean containsPriceMention(String text) {
+        if (text == null || text.isBlank()) return false;
+        String lower = text.toLowerCase(Locale.ROOT);
+        return lower.matches(".*\\d.*")
+                && (lower.contains("nghìn") || lower.contains("ngàn") || lower.contains("k")
+                || lower.contains("đ") || lower.contains("vnd") || lower.contains("triệu")
+                || lower.contains("giá") || lower.contains("chỉ "));
     }
 
     private static boolean isNotBlank(String val) {

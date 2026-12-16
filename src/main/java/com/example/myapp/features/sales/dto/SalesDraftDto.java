@@ -22,6 +22,7 @@ public class SalesDraftDto {
     private String sellingPrice;
     private String originalPrice;
     private String uspText;
+    private String ctaText;
     private String scriptStyle;
     private String templateId;
     private Integer sceneCount;

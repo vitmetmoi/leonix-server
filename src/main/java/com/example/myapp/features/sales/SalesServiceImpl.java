@@ -453,7 +453,7 @@ public class SalesServiceImpl implements SalesService {
         List<SalesSceneDto> conceptScenes = activeConcept.getScenes() != null ? activeConcept.getScenes() : Collections.emptyList();
         for (int i = 0; i < existingScenes.size() && i < conceptScenes.size(); i++) {
             SalesSceneDto sc = existingScenes.get(i);
-            if ("DRAFT".equalsIgnoreCase(sc.getStatus())) {
+            if (!"PROCESSING".equalsIgnoreCase(sc.getStatus()) && !"QUEUED".equalsIgnoreCase(sc.getStatus())) {
                 sc.setVisualPrompt(conceptScenes.get(i).getVisualPrompt());
                 if (sc.getStillStatus() == null || "NONE".equalsIgnoreCase(sc.getStillStatus()) || "FAILED".equalsIgnoreCase(sc.getStillStatus())) {
                     sc.setStillPrompt(conceptScenes.get(i).getStillPrompt());
@@ -1426,7 +1426,12 @@ public class SalesServiceImpl implements SalesService {
                         .append("\".");
             }
         }
-        return truncate(sb.toString(), 8000);
+        String built = truncate(sb.toString(), 8000);
+        SalesTvcSettingsDto tvc = readTvcSettings(entity);
+        if ("preserve".equalsIgnoreCase(tvc.getLogoMode())) {
+            built = SalesPromptCatalog.stripLogoLanguageIfPreserve(built, true);
+        }
+        return truncate(built, 8000);
     }
 
     private List<String> buildTvcReferenceList(SalesStoryboard entity, SalesTvcSettingsDto tvc) {
@@ -1661,6 +1666,9 @@ public class SalesServiceImpl implements SalesService {
         mergeJobStatusIntoScenes(scenes, jobByUuid);
         SalesTvcSettingsDto tvcSettings = readTvcSettings(sb);
         List<SalesConceptDto> concepts = readConcepts(sb);
+        if ("preserve".equalsIgnoreCase(tvcSettings.getLogoMode())) {
+            sanitizePreservePrompts(scenes, concepts);
+        }
 
         return SalesStoryboardResponse.builder()
                 .id(sb.getId())
@@ -1732,12 +1740,43 @@ public class SalesServiceImpl implements SalesService {
         return ensureConcepts(sb);
     }
 
+    private void sanitizePreservePrompts(List<SalesSceneDto> scenes, List<SalesConceptDto> concepts) {
+        if (scenes != null) {
+            for (SalesSceneDto sc : scenes) {
+                if (sc.getVisualPrompt() != null) {
+                    sc.setVisualPrompt(SalesPromptCatalog.stripLogoLanguageIfPreserve(sc.getVisualPrompt(), true));
+                }
+                if (sc.getStillPrompt() != null) {
+                    sc.setStillPrompt(SalesPromptCatalog.stripLogoLanguageIfPreserve(sc.getStillPrompt(), true));
+                }
+            }
+        }
+        if (concepts != null) {
+            for (SalesConceptDto c : concepts) {
+                if (c.getConceptPromptPreview() != null) {
+                    c.setConceptPromptPreview(SalesPromptCatalog.stripLogoLanguageIfPreserve(c.getConceptPromptPreview(), true));
+                }
+                if (c.getScenes() != null) {
+                    for (SalesSceneDto cs : c.getScenes()) {
+                        if (cs.getVisualPrompt() != null) {
+                            cs.setVisualPrompt(SalesPromptCatalog.stripLogoLanguageIfPreserve(cs.getVisualPrompt(), true));
+                        }
+                        if (cs.getStillPrompt() != null) {
+                            cs.setStillPrompt(SalesPromptCatalog.stripLogoLanguageIfPreserve(cs.getStillPrompt(), true));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private SalesTvcSettingsDto readTvcSettings(SalesStoryboard sb) {
         SalesTvcSettingsDto parsed = readJsonOrDefault(sb.getTvcSettingsJson(), SalesTvcSettingsDto.class, null);
         return SalesPromptCatalog.mergeTvcDefaults(parsed, sb);
     }
 
     private CreateSalesStoryboardRequest toCreationRequest(SalesStoryboard sb) {
+        SalesTvcSettingsDto tvc = readJsonOrDefault(sb.getTvcSettingsJson(), SalesTvcSettingsDto.class, null);
         return CreateSalesStoryboardRequest.builder()
                 .projectId(sb.getProjectId())
                 .productName(sb.getProductName())
@@ -1747,6 +1786,7 @@ public class SalesServiceImpl implements SalesService {
                 .sellingPrice(sb.getSellingPrice())
                 .originalPrice(sb.getOriginalPrice())
                 .uspText(sb.getUspText())
+                .ctaText(tvc != null ? tvc.getCtaText() : null)
                 .scriptStyle(sb.getScriptStyle())
                 .templateId(sb.getTemplateId())
                 .sceneCount(sb.getSceneCount())
