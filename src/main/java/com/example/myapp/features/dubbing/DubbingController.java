@@ -3,6 +3,8 @@ package com.example.myapp.features.dubbing;
 import com.example.myapp.features.auth.AuthService;
 import com.example.myapp.features.auth.User;
 import com.example.myapp.features.dubbing.dto.*;
+import com.example.myapp.features.generator.AiJobService;
+import com.example.myapp.features.generator.dto.AiJobResponse;
 import com.example.myapp.features.voice.dto.VoiceQuoteResponse;
 import com.example.myapp.shared.dto.ApiResponse;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +21,15 @@ public class DubbingController {
 
     private final AuthService authService;
     private final DubbingService dubbingService;
+    private final AiJobService aiJobService;
+
+    @GetMapping("/queue")
+    public ResponseEntity<ApiResponse<List<AiJobResponse>>> getQueue(
+            @RequestParam(defaultValue = "20") int limit
+    ) {
+        User user = authService.getCurrentUser();
+        return ResponseEntity.ok(ApiResponse.success(aiJobService.getQueue(user, "VIDEO", limit)));
+    }
 
     @GetMapping("/config")
     public ResponseEntity<ApiResponse<DubConfigDto>> getConfig() {

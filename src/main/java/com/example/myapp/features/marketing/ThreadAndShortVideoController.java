@@ -22,6 +22,15 @@ public class ThreadAndShortVideoController {
 
     private final AuthService authService;
     private final ThreadImportService threadImportService;
+    private final WorkspaceRunService workspaceRunService;
+
+    @GetMapping("/thread/queue")
+    public ResponseEntity<ApiResponse<List<WorkspaceRunDto>>> getThreadQueue(
+            @RequestParam(defaultValue = "20") int limit
+    ) {
+        User user = authService.getCurrentUser();
+        return ResponseEntity.ok(ApiResponse.success(workspaceRunService.listQueue(user, limit)));
+    }
 
     @PostMapping("/thread/import")
     public ResponseEntity<ApiResponse<ThreadPostDto>> importThread(

@@ -41,6 +41,13 @@ public class FlowService {
     }
 
     @Transactional
+    public List<FlowStoryboardDto> getQueue(User user, Long projectId, int limit) {
+        int safeLimit = Math.max(1, Math.min(50, limit));
+        List<FlowStoryboardDto> all = listStoryboards(user, projectId);
+        return all.size() > safeLimit ? all.subList(0, safeLimit) : all;
+    }
+
+    @Transactional
     public FlowStoryboardDto createStoryboard(User user, CreateFlowRequest req) {
         String title = req != null && req.getTitle() != null && !req.getTitle().isBlank()
                 ? req.getTitle().trim()

@@ -9,6 +9,8 @@ public interface AuthService {
     User register(String email, String password, String fullName, String role);
     AuthResponse register(RegisterRequest request);
     AuthResponse googleLogin(GoogleAuthRequest request);
+    void forgotPassword(ForgotPasswordRequest request);
+    void resetPassword(ResetPasswordRequest request);
     User getCurrentUser();
     UserProfileResponse getProfile(User user);
     DashboardStatsResponse getDashboardStats(User user);

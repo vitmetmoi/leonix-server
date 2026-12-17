@@ -11,6 +11,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 @RestController
 @RequestMapping("/studio/marketing")
 @RequiredArgsConstructor
@@ -41,6 +43,14 @@ public class MarketingWorkspaceController {
         return ResponseEntity.ok(ApiResponse.success(
                 draftService.saveDraft(user, workspaceKey, body.getDraft(), body.getProjectId())
         ));
+    }
+
+    @GetMapping("/queue")
+    public ResponseEntity<ApiResponse<List<WorkspaceRunDto>>> getQueue(
+            @RequestParam(defaultValue = "20") int limit
+    ) {
+        User user = authService.getCurrentUser();
+        return ResponseEntity.ok(ApiResponse.success(runService.listQueue(user, limit)));
     }
 
     @GetMapping("/runs/{runUuid}")

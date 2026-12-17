@@ -460,6 +460,19 @@ public class AiJobServiceImpl implements AiJobService {
 
     @Override
     @Transactional(readOnly = true)
+    public List<AiJobResponse> getQueue(User user, String serviceType, int limit) {
+        int safeLimit = Math.max(1, Math.min(50, limit));
+        String normalizedType = (serviceType != null && !serviceType.isBlank())
+                ? serviceType.trim().toUpperCase(Locale.ROOT)
+                : null;
+        return aiJobRepository.findJobs(user.getId(), normalizedType, null, PageRequest.of(0, safeLimit))
+                .stream()
+                .map(this::mapToJobResponse)
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public AiJobResponse getJob(User user, String jobUuid) {
         AiJob job = aiJobRepository.findByJobUuidAndUserId(jobUuid, user.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("AiJob", "jobUuid", jobUuid));

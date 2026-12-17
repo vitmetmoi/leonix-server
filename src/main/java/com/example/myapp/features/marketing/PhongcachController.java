@@ -29,6 +29,14 @@ public class PhongcachController {
         return ResponseEntity.ok(ApiResponse.success(phongcachService.listScenes(user)));
     }
 
+    @GetMapping("/queue")
+    public ResponseEntity<ApiResponse<List<StyleSceneDto>>> getQueue(
+            @RequestParam(defaultValue = "20") int limit
+    ) {
+        User user = authService.getCurrentUser();
+        return ResponseEntity.ok(ApiResponse.success(phongcachService.getQueue(user, limit)));
+    }
+
     @GetMapping("/scenes/{sceneUuid}")
     public ResponseEntity<ApiResponse<StyleSceneDto>> getScene(@PathVariable String sceneUuid) {
         User user = authService.getCurrentUser();

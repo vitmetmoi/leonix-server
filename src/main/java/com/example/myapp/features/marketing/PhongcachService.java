@@ -37,6 +37,15 @@ public class PhongcachService {
     }
 
     @Transactional(readOnly = true)
+    public List<StyleSceneDto> getQueue(User user, int limit) {
+        int safeLimit = Math.max(1, Math.min(50, limit));
+        return styleSceneRepository.findByUserIdOrderByCreatedAtDesc(user.getId(), PageRequest.of(0, safeLimit))
+                .stream()
+                .map(PhongcachService::toDto)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     public StyleSceneDto getScene(User user, String sceneUuid) {
         StyleScene entity = styleSceneRepository.findBySceneUuidAndUserId(sceneUuid, user.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("StyleScene", "sceneUuid", sceneUuid));

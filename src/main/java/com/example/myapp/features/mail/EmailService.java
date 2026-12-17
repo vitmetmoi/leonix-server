@@ -8,6 +8,7 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.HtmlUtils;
 
 @Service
 @RequiredArgsConstructor
@@ -62,6 +63,52 @@ public class EmailService {
             log.info("Welcome email sent successfully to '{}'", toEmail);
         } catch (Exception e) {
             log.warn("Could not dispatch welcome email to '{}' (SMTP credentials may not be configured): {}", toEmail, e.getMessage());
+        }
+    }
+
+    public void sendForgotPasswordEmail(String toEmail, String resetLink) {
+        log.info("Preparing forgot password email for recipient: {}", toEmail);
+        try {
+            String sender = (fromEmail != null && !fromEmail.isBlank()) ? fromEmail : "noreply@leonixstudio.com";
+            String escapedLink = HtmlUtils.htmlEscape(resetLink);
+
+            MimeMessage mimeMessage = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, "utf-8");
+
+            helper.setFrom(sender, "Leonix Studio / LeoNix");
+            helper.setTo(toEmail);
+            helper.setSubject("Đặt lại mật khẩu - LeoNix / Leonix Studio");
+
+            String htmlContent = """
+                <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #e5e1d7; border-radius: 12px; background-color: #f9f5ec; color: #102a32;">
+                    <h2 style="color: #025066; margin-bottom: 16px;">Yêu cầu đặt lại mật khẩu</h2>
+                    <p style="font-size: 15px; line-height: 1.6; color: #495c62;">
+                        Chúng tôi đã nhận được yêu cầu đặt lại mật khẩu cho tài khoản <strong>LeoNix / Leonix Studio</strong> gắn với email <strong>%s</strong>.
+                    </p>
+                    <p style="font-size: 14px; line-height: 1.6; color: #495c62;">
+                        Vui lòng nhấn vào nút bên dưới để tạo mật khẩu mới. Đường dẫn sẽ hết hạn sau <strong>30 phút</strong>.
+                    </p>
+                    <div style="text-align: center; margin: 28px 0;">
+                        <a href="%s" style="background-color: #025066; color: #ffffff; padding: 12px 28px; text-decoration: none; font-weight: bold; border-radius: 8px; display: inline-block;">
+                            Đặt lại mật khẩu ngay
+                        </a>
+                    </div>
+                    <p style="font-size: 13px; color: #5a696e; word-break: break-all;">
+                        Hoặc sao chép đường dẫn sau vào trình duyệt: <a href="%s" style="color: #025066;">%s</a>
+                    </p>
+                    <hr style="border: none; border-top: 1px solid #e5e1d7; margin: 24px 0;" />
+                    <p style="font-size: 12px; color: #5a696e; text-align: center;">
+                        Nếu bạn không yêu cầu thay đổi mật khẩu, hãy bỏ qua email này để bảo vệ tài khoản của bạn.
+                    </p>
+                </div>
+            """.formatted(HtmlUtils.htmlEscape(toEmail), escapedLink, escapedLink, escapedLink);
+
+            helper.setText(htmlContent, true);
+            mailSender.send(mimeMessage);
+            log.info("Forgot password email sent successfully to '{}'", toEmail);
+        } catch (Exception e) {
+            log.error("Failed to send forgot password email to '{}': {}", toEmail, e.getMessage(), e);
+            throw new IllegalStateException("Không thể gửi email khôi phục mật khẩu. Vui lòng thử lại sau.", e);
         }
     }
 }

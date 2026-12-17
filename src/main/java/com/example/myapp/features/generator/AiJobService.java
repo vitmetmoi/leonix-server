@@ -11,6 +11,7 @@ public interface AiJobService {
     AiJobResponse createImageJob(User user, CreateImageJobRequest request);
     AiJobResponse createVoiceJob(User user, CreateVoiceJobRequest request);
     List<AiJobResponse> listJobs(User user, String serviceType, String status, int limit);
+    List<AiJobResponse> getQueue(User user, String serviceType, int limit);
     AiJobResponse getJob(User user, String jobUuid);
     void deleteJob(User user, String jobUuid);
     void batchDeleteJobs(User user, List<String> jobUuids);

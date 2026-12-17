@@ -2,6 +2,8 @@ package com.example.myapp.features.voice;
 
 import com.example.myapp.features.auth.AuthService;
 import com.example.myapp.features.auth.User;
+import com.example.myapp.features.generator.AiJobService;
+import com.example.myapp.features.generator.dto.AiJobResponse;
 import com.example.myapp.features.voice.dto.*;
 import com.example.myapp.shared.dto.ApiResponse;
 import jakarta.validation.Valid;
@@ -18,6 +20,15 @@ public class VoiceController {
 
     private final AuthService authService;
     private final VoiceService voiceService;
+    private final AiJobService aiJobService;
+
+    @GetMapping("/queue")
+    public ResponseEntity<ApiResponse<List<AiJobResponse>>> getQueue(
+            @RequestParam(defaultValue = "20") int limit
+    ) {
+        User user = authService.getCurrentUser();
+        return ResponseEntity.ok(ApiResponse.success(aiJobService.getQueue(user, "VOICE", limit)));
+    }
 
     @GetMapping("/catalog")
     public ResponseEntity<ApiResponse<VoiceCatalogDto>> getCatalog() {

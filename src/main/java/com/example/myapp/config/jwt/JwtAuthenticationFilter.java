@@ -55,11 +55,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 } else if (jwtUtils.validateToken(token)) {
                     String username = jwtUtils.extractUsername(token);
                     UserDetails userDetails = userDetailsService.loadUserByUsername(username);
-                    setAuthentication(request, userDetails);
-                    log.debug("Authenticated user '{}' with JWT token", username);
+                    if (userDetails.isEnabled()) {
+                        setAuthentication(request, userDetails);
+                        log.debug("Authenticated user '{}' with JWT token", username);
+                    }
                 }
             }
         } catch (Exception e) {
+            SecurityContextHolder.clearContext();
             log.error("Cannot set user authentication in security context: {}", e.getMessage());
         }
 

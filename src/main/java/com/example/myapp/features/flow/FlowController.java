@@ -26,6 +26,15 @@ public class FlowController {
         return ResponseEntity.ok(ApiResponse.success(flowService.listStoryboards(user, projectId)));
     }
 
+    @GetMapping("/queue")
+    public ResponseEntity<ApiResponse<List<FlowStoryboardDto>>> getQueue(
+            @RequestParam(required = false) Long projectId,
+            @RequestParam(defaultValue = "20") int limit
+    ) {
+        User user = authService.getCurrentUser();
+        return ResponseEntity.ok(ApiResponse.success(flowService.getQueue(user, projectId, limit)));
+    }
+
     @PostMapping
     public ResponseEntity<ApiResponse<FlowStoryboardDto>> create(
             @RequestBody(required = false) CreateFlowRequest request

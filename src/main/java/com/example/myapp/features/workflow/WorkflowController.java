@@ -31,6 +31,15 @@ public class WorkflowController {
         return ResponseEntity.ok(ApiResponse.success(workflowService.listHistory(user, projectId)));
     }
 
+    @GetMapping("/queue")
+    public ResponseEntity<ApiResponse<List<WorkflowDto>>> getQueue(
+            @RequestParam(required = false) Long projectId,
+            @RequestParam(defaultValue = "20") int limit
+    ) {
+        User user = authService.getCurrentUser();
+        return ResponseEntity.ok(ApiResponse.success(workflowService.getQueue(user, projectId, limit)));
+    }
+
     @PostMapping
     public ResponseEntity<ApiResponse<WorkflowDto>> saveWorkflow(@RequestBody SaveWorkflowRequest request) {
         User user = authService.getCurrentUser();

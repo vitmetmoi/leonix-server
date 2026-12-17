@@ -42,7 +42,11 @@ public class SecurityConfig {
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(
-                    "/auth/**",
+                    "/auth/login",
+                    "/auth/register",
+                    "/auth/google",
+                    "/auth/forgot-password",
+                    "/auth/reset-password",
                     "/uploads/**",
                     "/static/**",
                     "/error",
@@ -80,6 +84,11 @@ public class SecurityConfig {
                     response.setStatus(401);
                     response.setContentType("application/json;charset=UTF-8");
                     response.getWriter().write("{\"success\":false,\"message\":\"Thiếu thông tin xác thực, token hết hạn hoặc API key đã thu hồi\"}");
+                })
+                .accessDeniedHandler((request, response, accessDeniedException) -> {
+                    response.setStatus(403);
+                    response.setContentType("application/json;charset=UTF-8");
+                    response.getWriter().write("{\"success\":false,\"message\":\"Bạn không có quyền truy cập tài nguyên này\"}");
                 })
             )
             .authenticationProvider(authenticationProvider())

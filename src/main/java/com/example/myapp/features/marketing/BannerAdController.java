@@ -13,6 +13,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 @RestController
 @RequestMapping("/studio/banner")
 @RequiredArgsConstructor
@@ -20,6 +22,14 @@ public class BannerAdController {
 
     private final AuthService authService;
     private final BannerAdService bannerAdService;
+
+    @GetMapping("/queue")
+    public ResponseEntity<ApiResponse<List<AiJobResponse>>> getQueue(
+            @RequestParam(defaultValue = "20") int limit
+    ) {
+        User user = authService.getCurrentUser();
+        return ResponseEntity.ok(ApiResponse.success(bannerAdService.getQueue(user, limit)));
+    }
 
     @PostMapping("/runs")
     public ResponseEntity<ApiResponse<WorkspaceRunDto>> createBriefRun(@Valid @RequestBody BannerRunRequest request) {

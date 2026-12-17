@@ -54,6 +54,39 @@ public class AiJobController {
         return ResponseEntity.ok(ApiResponse.success(jobs));
     }
 
+    @GetMapping("/queue")
+    public ResponseEntity<ApiResponse<List<AiJobResponse>>> getQueue(
+            @RequestParam(required = false) String serviceType,
+            @RequestParam(defaultValue = "20") int limit
+    ) {
+        User user = authService.getCurrentUser();
+        return ResponseEntity.ok(ApiResponse.success(aiJobService.getQueue(user, serviceType, limit)));
+    }
+
+    @GetMapping("/video/queue")
+    public ResponseEntity<ApiResponse<List<AiJobResponse>>> getVideoQueue(
+            @RequestParam(defaultValue = "20") int limit
+    ) {
+        User user = authService.getCurrentUser();
+        return ResponseEntity.ok(ApiResponse.success(aiJobService.getQueue(user, "VIDEO", limit)));
+    }
+
+    @GetMapping("/image/queue")
+    public ResponseEntity<ApiResponse<List<AiJobResponse>>> getImageQueue(
+            @RequestParam(defaultValue = "20") int limit
+    ) {
+        User user = authService.getCurrentUser();
+        return ResponseEntity.ok(ApiResponse.success(aiJobService.getQueue(user, "IMAGE", limit)));
+    }
+
+    @GetMapping("/voice/queue")
+    public ResponseEntity<ApiResponse<List<AiJobResponse>>> getVoiceQueue(
+            @RequestParam(defaultValue = "20") int limit
+    ) {
+        User user = authService.getCurrentUser();
+        return ResponseEntity.ok(ApiResponse.success(aiJobService.getQueue(user, "VOICE", limit)));
+    }
+
     @GetMapping("/{uuid}")
     public ResponseEntity<ApiResponse<AiJobResponse>> getJob(@PathVariable String uuid) {
         User user = authService.getCurrentUser();

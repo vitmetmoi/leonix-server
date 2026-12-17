@@ -29,6 +29,14 @@ public class AiEditorController {
         return ResponseEntity.ok(ApiResponse.success(aiEditorService.listProjects(user)));
     }
 
+    @GetMapping("/queue")
+    public ResponseEntity<ApiResponse<List<AiEditorProjectDto>>> getQueue(
+            @RequestParam(defaultValue = "20") int limit
+    ) {
+        User user = authService.getCurrentUser();
+        return ResponseEntity.ok(ApiResponse.success(aiEditorService.getQueue(user, limit)));
+    }
+
     @DeleteMapping("/projects/{editorUuid}")
     public ResponseEntity<ApiResponse<Void>> deleteProject(@PathVariable String editorUuid) {
         User user = authService.getCurrentUser();

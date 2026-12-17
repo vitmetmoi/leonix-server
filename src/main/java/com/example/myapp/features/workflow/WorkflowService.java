@@ -61,6 +61,13 @@ public class WorkflowService {
         return list.stream().map(this::toDto).toList();
     }
 
+    @Transactional(readOnly = true)
+    public List<WorkflowDto> getQueue(User user, Long projectId, int limit) {
+        int safeLimit = Math.max(1, Math.min(50, limit));
+        List<WorkflowDto> all = listHistory(user, projectId);
+        return all.size() > safeLimit ? all.subList(0, safeLimit) : all;
+    }
+
     @Transactional
     public WorkflowDto saveWorkflow(User user, SaveWorkflowRequest req) {
         String uuid = (req.getWorkflowUuid() != null && !req.getWorkflowUuid().isBlank())

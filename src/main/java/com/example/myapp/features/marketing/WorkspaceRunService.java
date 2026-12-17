@@ -11,12 +11,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -102,6 +104,19 @@ public class WorkspaceRunService {
         WorkspaceRun run = runRepository.findByRunUuidAndUserId(runUuid, user.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("WorkspaceRun", "runUuid", runUuid));
         Wallet wallet = walletService.getOrCreateWallet(user);
+        return toDto(run, wallet.getAvailable());
+    }
+
+    public List<WorkspaceRunDto> listQueue(User user, int limit) {
+        int safeLimit = Math.max(1, Math.min(50, limit));
+        Wallet wallet = walletService.getOrCreateWallet(user);
+        return runRepository.findByUserIdOrderByCreatedAtDesc(user.getId(), PageRequest.of(0, safeLimit))
+                .stream()
+                .map(run -> toDto(run, wallet.getAvailable()))
+                .toList();
+    }
+
+    private WorkspaceRunDto toDto(WorkspaceRun run, BigDecimal availableBalance) {
         return WorkspaceRunDto.builder()
                 .runUuid(run.getRunUuid())
                 .kind(run.getKind())
@@ -112,7 +127,7 @@ public class WorkspaceRunService {
                 .costCredits(run.getCostCredits())
                 .refunded(run.getRefunded())
                 .errorMessage(run.getErrorMessage())
-                .availableBalance(wallet.getAvailable())
+                .availableBalance(availableBalance)
                 .createdAt(run.getCreatedAt())
                 .finishedAt(run.getFinishedAt())
                 .build();

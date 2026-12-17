@@ -146,6 +146,10 @@ public class BannerAdService {
         return aiJobService.createImageJob(user, jobReq);
     }
 
+    public List<AiJobResponse> getQueue(User user, int limit) {
+        return aiJobService.getQueue(user, "IMAGE", limit);
+    }
+
     private String buildFinalBannerPrompt(BannerGenerateImageRequest req) {
         if (req.getVisualDesignPrompt() != null && !req.getVisualDesignPrompt().isBlank()) {
             StringBuilder sb = new StringBuilder(req.getVisualDesignPrompt().trim());

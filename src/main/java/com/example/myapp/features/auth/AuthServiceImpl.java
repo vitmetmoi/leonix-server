@@ -5,6 +5,7 @@ import com.example.myapp.exception.ResourceNotFoundException;
 import com.example.myapp.features.auth.dto.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -35,6 +36,7 @@ public class AuthServiceImpl implements AuthService {
     private final UserRepository userRepository;
     private final UserApiKeyRepository userApiKeyRepository;
     private final UserLlmConfigRepository userLlmConfigRepository;
+    private final ForgotPasswordHistoryRepository forgotPasswordHistoryRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtUtils jwtUtils;
     private final AiJobRepository aiJobRepository;
@@ -43,6 +45,12 @@ public class AuthServiceImpl implements AuthService {
     private final TurnstileService turnstileService;
     private final EmailService emailService;
     private final ObjectMapper objectMapper;
+
+    @Value("${app.frontend-url:http://localhost:3000}")
+    private String frontendUrl = "http://localhost:3000";
+
+    @Value("${app.forgot-password.expiry-minutes:30}")
+    private long forgotPasswordExpiryMinutes = 30;
 
     @Override
     public AuthResponse login(LoginRequest request) {
@@ -65,6 +73,10 @@ public class AuthServiceImpl implements AuthService {
         if (!passwordEncoder.matches(request.getPassword(), user.getPassword())) {
             log.warn("Login failed: bad credentials for email '{}'", request.getEmail());
             throw new BadCredentialsException("Invalid email or password");
+        }
+        if (!"ACTIVE".equalsIgnoreCase(user.getStatus())) {
+            log.warn("Login failed: disabled user '{}'", request.getEmail());
+            throw new BadCredentialsException("Tài khoản đã bị vô hiệu hóa");
         }
 
         Map<String, Object> claims = new HashMap<>();
@@ -258,14 +270,98 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
+    @Transactional
+    public void forgotPassword(ForgotPasswordRequest request) {
+        if (request.getTurnstileToken() != null && !request.getTurnstileToken().isBlank()) {
+            boolean valid = turnstileService.verify(request.getTurnstileToken(), null);
+            if (!valid) {
+                log.warn("Forgot password rejected: Turnstile verification failed for email: {}", request.getEmail());
+                throw new BadCredentialsException("Xác thực bảo mật Cloudflare Turnstile không thành công");
+            }
+        }
+
+        String rawEmail = request.getEmail() != null ? request.getEmail().trim() : "";
+        Optional<User> userOpt = userRepository.findByEmail(rawEmail);
+        if (userOpt.isEmpty() && !rawEmail.equals(rawEmail.toLowerCase(Locale.ROOT))) {
+            userOpt = userRepository.findByEmail(rawEmail.toLowerCase(Locale.ROOT));
+        }
+        if (userOpt.isEmpty() || !"ACTIVE".equalsIgnoreCase(userOpt.get().getStatus())) {
+            // Mitigate email enumeration: do not disclose whether user exists or account status
+            log.info("Password reset requested for non-existent or inactive user: {}", rawEmail);
+            return;
+        }
+
+        User user = userOpt.get();
+        List<ForgotPasswordHistory> histories = forgotPasswordHistoryRepository.findByEmailOrderByCreatedAtDesc(user.getEmail());
+        if (!histories.isEmpty()) {
+            ForgotPasswordHistory last = histories.get(0);
+            if (last.getCreatedAt() != null && last.getCreatedAt().plusMinutes(5).isAfter(LocalDateTime.now())) {
+                throw new IllegalArgumentException("Vui lòng đợi 5 phút trước khi yêu cầu gửi email mới");
+            }
+        }
+
+        String token = UUID.randomUUID().toString();
+        long expiryMinutes = forgotPasswordExpiryMinutes > 0 ? forgotPasswordExpiryMinutes : 30;
+        ForgotPasswordHistory history = ForgotPasswordHistory.builder()
+                .email(user.getEmail())
+                .token(token)
+                .used(false)
+                .expiresAt(LocalDateTime.now().plusMinutes(expiryMinutes))
+                .createdAt(LocalDateTime.now())
+                .build();
+        forgotPasswordHistoryRepository.save(history);
+
+        String baseUrl = (frontendUrl != null && !frontendUrl.isBlank())
+                ? frontendUrl.replaceAll("/+$", "")
+                : "http://localhost:3000";
+        String resetLink = baseUrl + "/reset-password?token=" + token;
+        emailService.sendForgotPasswordEmail(user.getEmail(), resetLink);
+    }
+
+    @Override
+    @Transactional
+    public void resetPassword(ResetPasswordRequest request) {
+        String cleanToken = request.getToken() != null ? request.getToken().trim() : "";
+        ForgotPasswordHistory history = forgotPasswordHistoryRepository.findByToken(cleanToken)
+                .orElseThrow(() -> new IllegalArgumentException("Mã đặt lại mật khẩu không hợp lệ"));
+
+        if (Boolean.TRUE.equals(history.getUsed())) {
+            throw new IllegalArgumentException("Mã đặt lại mật khẩu đã được sử dụng");
+        }
+        if (history.getExpiresAt() != null && LocalDateTime.now().isAfter(history.getExpiresAt())) {
+            throw new IllegalArgumentException("Mã đặt lại mật khẩu đã hết hạn");
+        }
+        if (request.getNewPassword() == null || request.getNewPassword().trim().length() < 6) {
+            throw new IllegalArgumentException("Mật khẩu mới phải có ít nhất 6 ký tự");
+        }
+
+        User user = userRepository.findByEmail(history.getEmail())
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy người dùng"));
+        if (!"ACTIVE".equalsIgnoreCase(user.getStatus())) {
+            throw new BadCredentialsException("Tài khoản đã bị vô hiệu hóa");
+        }
+
+        user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        userRepository.save(user);
+
+        history.setUsed(true);
+        forgotPasswordHistoryRepository.save(history);
+        log.info("Password reset successfully for user: {}", user.getEmail());
+    }
+
+    @Override
     public User getCurrentUser() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth == null || !auth.isAuthenticated() || "anonymousUser".equals(auth.getPrincipal())) {
             throw new BadCredentialsException("User not authenticated");
         }
         String email = auth.getName();
-        return userRepository.findByEmail(email)
-                .orElseThrow(() -> new ResourceNotFoundException("User", "email", email));
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new BadCredentialsException("User not authenticated"));
+        if (!"ACTIVE".equalsIgnoreCase(user.getStatus())) {
+            throw new BadCredentialsException("Tài khoản đã bị vô hiệu hóa");
+        }
+        return user;
     }
 
     @Override

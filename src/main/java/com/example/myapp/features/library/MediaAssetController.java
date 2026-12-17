@@ -2,6 +2,8 @@ package com.example.myapp.features.library;
 
 import com.example.myapp.features.auth.AuthService;
 import com.example.myapp.features.auth.User;
+import com.example.myapp.features.generator.AiJobService;
+import com.example.myapp.features.generator.dto.AiJobResponse;
 import com.example.myapp.features.library.dto.BatchDeleteAssetsRequest;
 import com.example.myapp.features.library.dto.BatchProjectAssignRequest;
 import com.example.myapp.features.library.dto.MediaAssetResponse;
@@ -26,6 +28,16 @@ public class MediaAssetController {
 
     private final MediaAssetService mediaAssetService;
     private final AuthService authService;
+    private final AiJobService aiJobService;
+
+    @GetMapping("/queue")
+    public ResponseEntity<ApiResponse<List<AiJobResponse>>> getQueue(
+            @RequestParam(required = false) String serviceType,
+            @RequestParam(defaultValue = "20") int limit
+    ) {
+        User user = authService.getCurrentUser();
+        return ResponseEntity.ok(ApiResponse.success(aiJobService.getQueue(user, serviceType, limit)));
+    }
 
     @GetMapping
     public ResponseEntity<ApiResponse<List<MediaAssetResponse>>> listAssets(

@@ -57,6 +57,13 @@ public class AiEditorService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    public List<AiEditorProjectDto> getQueue(User user, int limit) {
+        int safeLimit = Math.max(1, Math.min(50, limit));
+        List<AiEditorProjectDto> all = listProjects(user);
+        return all.size() > safeLimit ? all.subList(0, safeLimit) : all;
+    }
+
     @Transactional
     public void deleteProject(User user, String editorUuid) {
         AiEditorProject project = projectRepository.findByEditorUuidAndUserId(editorUuid, user.getId())
