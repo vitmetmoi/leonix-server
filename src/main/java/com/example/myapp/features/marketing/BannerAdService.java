@@ -29,7 +29,7 @@ public class BannerAdService {
     private final AiJobService aiJobService;
     private final AiCapabilityRepository aiCapabilityRepository;
 
-    private static final String BANNER_SYSTEM_PROMPT = """
+    private static final String BASE_BANNER_SYSTEM_PROMPT = """
             Bạn là Giám đốc Sáng tạo Quảng cáo (Performance Creative Director) & Copywriter chuyên nghiệp tại Việt Nam.
             Nhiệm vụ: Phân tích thông tin sản phẩm, tên Brand/Shop và ghi chú chiến dịch để đề xuất bộ nội dung banner quảng cáo hoàn chỉnh.
             Hãy trả về DUY NHẤT một JSON object hợp lệ (không bọc ```):
@@ -40,13 +40,32 @@ public class BannerAdService {
             }
             """;
 
+    public static String buildBannerSystemPrompt(String extraDirective) {
+        if (extraDirective == null || extraDirective.isBlank()) {
+            return BASE_BANNER_SYSTEM_PROMPT;
+        }
+        return BASE_BANNER_SYSTEM_PROMPT
+                + "\nChỉ dẫn bổ sung từ Quản trị viên:\n"
+                + extraDirective.trim();
+    }
+
     public WorkspaceRunDto startBannerBriefRun(User user, BannerRunRequest request) {
         String product = request.getProduct().trim();
         String brand = request.getBrand().trim();
         String notes = request.getNotes() != null ? request.getNotes().trim() : "";
 
         MarketingFeatureConfig cfg = configService.getOrCreateConfig();
+        if (Boolean.FALSE.equals(cfg.getBannerIsActive())) {
+            throw new IllegalArgumentException("Tính năng AI Banner Quảng Cáo hiện đang tạm bảo trì bởi Quản trị viên.");
+        }
+        try {
+            llmHelper.getBannerLlmConfig(2048);
+        } catch (IllegalStateException ex) {
+            throw new IllegalArgumentException(ex.getMessage(), ex);
+        }
+
         BigDecimal cost = cfg.getBannerBriefCost() != null ? cfg.getBannerBriefCost() : new BigDecimal("500.00");
+        String systemPrompt = buildBannerSystemPrompt(cfg.getBannerSystemPromptExtra());
 
         Map<String, Object> inputMap = new LinkedHashMap<>();
         inputMap.put("product", product);
@@ -64,8 +83,8 @@ public class BannerAdService {
             }
             userMsg.append("\nHãy tạo caption đăng bài thuyết phục, hashtag liên quan và prompt thiết kế ảnh banner infographic sắc nét.");
 
-            ScriptLlmClient.RawCompletionResult raw = llmHelper.complete(
-                    BANNER_SYSTEM_PROMPT,
+            ScriptLlmClient.RawCompletionResult raw = llmHelper.completeBanner(
+                    systemPrompt,
                     userMsg.toString(),
                     product + " | " + brand,
                     "vi",
@@ -121,6 +140,10 @@ public class BannerAdService {
     }
 
     public AiJobResponse generateBannerImage(User user, BannerGenerateImageRequest request) {
+        MarketingFeatureConfig cfg = configService.getOrCreateConfig();
+        if (Boolean.FALSE.equals(cfg.getBannerIsActive())) {
+            throw new IllegalArgumentException("Tính năng AI Banner Quảng Cáo hiện đang tạm bảo trì bởi Quản trị viên.");
+        }
         String modelId = request.getModelId().trim();
         List<String> refs = request.getReferenceImages() != null
                 ? request.getReferenceImages().stream().filter(s -> s != null && !s.isBlank()).toList()

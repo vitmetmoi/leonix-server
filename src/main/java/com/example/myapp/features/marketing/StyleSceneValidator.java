@@ -1,5 +1,7 @@
 package com.example.myapp.features.marketing;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -15,6 +17,7 @@ import java.util.regex.Pattern;
 public class StyleSceneValidator {
 
     private static final int MAX_HTML_LENGTH = 120_000;
+    private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final Pattern EXTERNAL_URL_PATTERN = Pattern.compile("https?://[^\\s\"'<>)]+", Pattern.CASE_INSENSITIVE);
 
     public record ValidationResult(boolean valid, List<String> violations) {}
@@ -84,9 +87,26 @@ public class StyleSceneValidator {
             if (clean.endsWith("```")) clean = clean.substring(0, clean.length() - 3);
             clean = clean.trim();
         }
+        // Unwrap JSON object if upstream wrapped HTML inside {"html": "..."} / {"content": "..."}
+        if (clean.startsWith("{")) {
+            try {
+                JsonNode root = MAPPER.readTree(clean);
+                for (String key : List.of("html", "htmlCode", "code", "content", "output")) {
+                    String candidate = root.path(key).asText("");
+                    if (!candidate.isBlank() && (candidate.toLowerCase(Locale.ROOT).contains("<html")
+                            || candidate.toLowerCase(Locale.ROOT).contains("<!doctype"))) {
+                        clean = candidate.trim();
+                        break;
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
         int docIdx = clean.toLowerCase(Locale.ROOT).indexOf("<!doctype");
-        if (docIdx > 0) {
-            clean = clean.substring(docIdx);
+        if (docIdx >= 0) {
+            if (docIdx > 0) {
+                clean = clean.substring(docIdx);
+            }
         } else {
             int htmlIdx = clean.toLowerCase(Locale.ROOT).indexOf("<html");
             if (htmlIdx > 0) clean = clean.substring(htmlIdx);

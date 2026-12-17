@@ -18,4 +18,20 @@ public class MarketingConfigDto {
     private boolean ffmpegAvailable;
     private boolean sttConfigured;
     private BigDecimal sttCostPerMinute;
+    private boolean phongcachActive;
+    private boolean bannerActive;
+    private boolean threadActive;
+    private boolean threadImportEnabled;
+    private boolean threadSpeechNormLlmEnabled;
+    private boolean facelessActive;
+    private int facelessMaxScriptChars;
+    private int facelessSegmentMaxChars;
+    private boolean facelessServerRenderEnabled;
+    private boolean facelessAiAssistEnabled;
+    private BigDecimal facelessScriptCost;
+    private boolean salesActive;
+    private String salesDefaultVideoModelId;
+    private String salesDefaultImageModelId;
+    private String salesVoiceModelId;
+    private int salesMaxScenes;
 }

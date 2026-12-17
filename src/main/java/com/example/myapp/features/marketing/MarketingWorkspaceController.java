@@ -59,6 +59,12 @@ public class MarketingWorkspaceController {
         return ResponseEntity.ok(ApiResponse.success(runService.getRun(user, runUuid)));
     }
 
+    @PostMapping("/runs/{runUuid}/cancel")
+    public ResponseEntity<ApiResponse<WorkspaceRunDto>> cancelRun(@PathVariable String runUuid) {
+        User user = authService.getCurrentUser();
+        return ResponseEntity.ok(ApiResponse.success(runService.cancelRunByUser(user, runUuid)));
+    }
+
     @Data
     public static class SaveDraftRequest {
         private Long projectId;

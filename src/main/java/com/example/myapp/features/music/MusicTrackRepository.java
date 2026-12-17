@@ -9,4 +9,5 @@ import java.util.List;
 public interface MusicTrackRepository extends JpaRepository<MusicTrack, String> {
     List<MusicTrack> findAllByOrderByPlaysDescReleaseDateDesc();
     List<MusicTrack> findByIsActiveTrueAndIsPremiumFalse();
+    long countByIsActiveTrue();
 }

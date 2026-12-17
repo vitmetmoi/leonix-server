@@ -69,9 +69,20 @@ public class ScriptLlmClient {
             String rawStory,
             String language
     ) {
+        return generateRawCompletion(config, systemPrompt, userMessage, rawStory, language, true);
+    }
+
+    public RawCompletionResult generateRawCompletion(
+            ScriptConfig config,
+            String systemPrompt,
+            String userMessage,
+            String rawStory,
+            String language,
+            boolean expectJson
+    ) {
         String modelId = config.getModelId() != null ? config.getModelId().trim() : "";
         if (modelId.isBlank()) {
-            throw new IllegalStateException("Chưa chọn AI Model cho Script Writer trong Admin > AI Script & Config.");
+            throw new IllegalStateException("Chưa chọn AI Model trong cấu hình Admin.");
         }
 
         AiModel model = aiModelRepository.findById(modelId)
@@ -102,6 +113,8 @@ public class ScriptLlmClient {
 
         int attempts = 0;
         List<String> errors = new ArrayList<>();
+        long timeoutBudgetMs = Math.max(15_000L, config.getTimeoutMs() != null ? config.getTimeoutMs() : 120_000L);
+        long deadlineMs = System.currentTimeMillis() + timeoutBudgetMs;
 
         for (AiUpstreamEndpoint upstream : upstreams) {
             if ("SUSPENDED".equalsIgnoreCase(upstream.getHealthStatus())
@@ -110,6 +123,10 @@ public class ScriptLlmClient {
                 log.warn("Script upstream '{}' is SUSPENDED by Circuit Breaker, skipping", upstream.getName());
                 continue;
             }
+            if (attempts > 0 && System.currentTimeMillis() >= deadlineMs) {
+                errors.add("Hết thời gian chờ (" + timeoutBudgetMs + "ms) trước khi thử node tiếp theo");
+                break;
+            }
 
             attempts++;
             try {
@@ -117,7 +134,7 @@ public class ScriptLlmClient {
                         model.getId(), attempts, upstream.getPriority(), upstream.getName());
 
                 RawCompletionResult result = callUpstreamRaw(
-                        upstream, model, config, systemPrompt, userMessage, rawStory, language);
+                        upstream, model, config, systemPrompt, userMessage, rawStory, language, expectJson);
 
                 upstream.setConsecutiveFailures(0);
                 upstream.setHealthStatus("HEALTHY");
@@ -171,6 +188,19 @@ public class ScriptLlmClient {
             String rawStory,
             String language
     ) {
+        return callUpstreamRaw(upstream, model, config, systemPrompt, userMessage, rawStory, language, true);
+    }
+
+    RawCompletionResult callUpstreamRaw(
+            AiUpstreamEndpoint upstream,
+            AiModel model,
+            ScriptConfig config,
+            String systemPrompt,
+            String userMessage,
+            String rawStory,
+            String language,
+            boolean expectJson
+    ) {
         String apiKey = upstream.getApiKeyEncrypted() != null ? upstream.getApiKeyEncrypted().trim() : "";
         String url = resolveUrl(upstream.getEndpointUrl(), model.getId(), apiKey);
         if (url == null || url.isBlank()) {
@@ -182,7 +212,7 @@ public class ScriptLlmClient {
                 upstream.getHttpMethod() != null ? upstream.getHttpMethod().toUpperCase() : "POST");
 
         String body = buildRequestBody(
-                upstream, url, model.getId(), config, systemPrompt, userMessage, rawStory, language);
+                upstream, url, model.getId(), config, systemPrompt, userMessage, rawStory, language, expectJson);
         String sentBody = method == HttpMethod.GET ? null : body;
 
         String rawResponse;
@@ -304,7 +334,8 @@ public class ScriptLlmClient {
             String systemPrompt,
             String userMessage,
             String rawStory,
-            String language
+            String language,
+            boolean expectJson
     ) {
         String tpl = upstream.getRequestBodyTemplate() != null ? upstream.getRequestBodyTemplate().trim() : "";
         boolean hasLlmPlaceholders = tpl.contains("{{SYSTEM_PROMPT}}")
@@ -333,10 +364,13 @@ public class ScriptLlmClient {
                             upstream.getApiKeyEncrypted() != null ? upstream.getApiKeyEncrypted() : ""))
                     .replace("{{TEMPERATURE}}", String.valueOf(temp))
                     .replace("{{MAX_TOKENS}}", String.valueOf(maxTokens));
+            if (!expectJson) {
+                out = stripJsonEnforcementFields(out);
+            }
             return out;
         }
 
-        // Default structured LLM JSON when upstream template wasn't specialized for chat prompts
+        // Default structured LLM payload when upstream template wasn't specialized for chat prompts
         try {
             double temp = config.getTemperature() != null ? config.getTemperature() : 0.75;
             int maxTokens = config.getMaxTokens() != null && config.getMaxTokens() > 0 ? config.getMaxTokens() : 4096;
@@ -345,7 +379,9 @@ public class ScriptLlmClient {
                 Map<String, Object> generationConfig = new LinkedHashMap<>();
                 generationConfig.put("temperature", temp);
                 generationConfig.put("maxOutputTokens", maxTokens);
-                generationConfig.put("responseMimeType", "application/json");
+                if (expectJson) {
+                    generationConfig.put("responseMimeType", "application/json");
+                }
 
                 Map<String, Object> body = new LinkedHashMap<>();
                 body.put("systemInstruction", Map.of("parts", List.of(Map.of("text", systemPrompt))));
@@ -362,11 +398,29 @@ public class ScriptLlmClient {
             ));
             body.put("temperature", temp);
             body.put("max_tokens", maxTokens);
-            body.put("response_format", Map.of("type", "json_object"));
+            if (expectJson) {
+                body.put("response_format", Map.of("type", "json_object"));
+            }
             return MAPPER.writeValueAsString(body);
         } catch (Exception ex) {
             throw new IllegalStateException("Không thể tạo JSON request cho LLM upstream: " + ex.getMessage(), ex);
         }
+    }
+
+    private String stripJsonEnforcementFields(String bodyJson) {
+        try {
+            JsonNode node = MAPPER.readTree(bodyJson);
+            if (node instanceof com.fasterxml.jackson.databind.node.ObjectNode obj) {
+                obj.remove("response_format");
+                JsonNode genCfg = obj.get("generationConfig");
+                if (genCfg instanceof com.fasterxml.jackson.databind.node.ObjectNode genObj) {
+                    genObj.remove("responseMimeType");
+                }
+                return MAPPER.writeValueAsString(obj);
+            }
+        } catch (Exception ignored) {
+        }
+        return bodyJson;
     }
 
     private String stripResponseFormatField(String bodyJson) {

@@ -11,17 +11,25 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 @Service
 @RequiredArgsConstructor
@@ -29,6 +37,8 @@ import java.util.concurrent.Executors;
 public class WorkspaceRunService {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final List<String> ACTIVE_STATUSES = List.of("RUNNING", "QUEUED");
+    private static final long STALE_RUN_TIMEOUT_MINUTES = 30L;
 
     private final WorkspaceRunRepository runRepository;
     private final UserRepository userRepository;
@@ -36,7 +46,8 @@ public class WorkspaceRunService {
     private final RequestAuditService requestAuditService;
     private final PlatformTransactionManager transactionManager;
 
-    private final ExecutorService executor = Executors.newFixedThreadPool(4);
+    private final ExecutorService executor = Executors.newFixedThreadPool(8);
+    private final Map<String, Future<?>> activeFutures = new ConcurrentHashMap<>();
 
     @FunctionalInterface
     public interface RunTask {
@@ -50,6 +61,42 @@ public class WorkspaceRunService {
     @PreDestroy
     public void shutdown() {
         executor.shutdownNow();
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void recoverOrphanedRunsOnStartup() {
+        List<WorkspaceRun> orphans = runRepository.findByStatusIn(ACTIVE_STATUSES);
+        if (orphans.isEmpty()) {
+            return;
+        }
+        log.warn("Recovering {} orphaned workspace run(s) left RUNNING/QUEUED before startup", orphans.size());
+        for (WorkspaceRun orphan : orphans) {
+            failAndRefundIfActive(
+                    orphan.getRunUuid(),
+                    "Tác vụ bị gián đoạn khi máy chủ khởi động lại — đã hoàn tiền tự động.",
+                    "FAILED",
+                    "failed"
+            );
+        }
+    }
+
+    @Scheduled(fixedDelay = 30_000L)
+    public void cleanupStaleRuns() {
+        LocalDateTime cutoff = LocalDateTime.now().minusMinutes(STALE_RUN_TIMEOUT_MINUTES);
+        List<WorkspaceRun> stale = runRepository.findByStatusInAndUpdatedAtBefore(ACTIVE_STATUSES, cutoff);
+        for (WorkspaceRun run : stale) {
+            log.warn("Timing out stale workspace run {} (updatedAt={})", run.getRunUuid(), run.getUpdatedAt());
+            Future<?> fut = activeFutures.remove(run.getRunUuid());
+            if (fut != null) {
+                fut.cancel(true);
+            }
+            failAndRefundIfActive(
+                    run.getRunUuid(),
+                    "Quá thời gian xử lý (" + STALE_RUN_TIMEOUT_MINUTES + " phút) — đã tự động hủy và hoàn tiền.",
+                    "FAILED",
+                    "failed"
+            );
+        }
     }
 
     public WorkspaceRunDto startAsyncRun(
@@ -96,15 +143,70 @@ public class WorkspaceRunService {
         });
 
         Long userId = user.getId();
-        executor.submit(() -> executeBackgroundRun(runUuid, userId, safeCost, task));
+        Future<?> future = executor.submit(() -> executeBackgroundRun(runUuid, userId, safeCost, task));
+        activeFutures.put(runUuid, future);
         return getRun(user, created.getRunUuid());
     }
 
     public WorkspaceRunDto getRun(User user, String runUuid) {
         WorkspaceRun run = runRepository.findByRunUuidAndUserId(runUuid, user.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("WorkspaceRun", "runUuid", runUuid));
+
+        if (isActiveStatus(run.getStatus()) && isStale(run)) {
+            Future<?> fut = activeFutures.remove(runUuid);
+            if (fut != null) {
+                fut.cancel(true);
+            }
+            failAndRefundIfActive(
+                    runUuid,
+                    "Quá thời gian xử lý (" + STALE_RUN_TIMEOUT_MINUTES + " phút) — đã tự động hủy và hoàn tiền.",
+                    "FAILED",
+                    "failed"
+            );
+            run = runRepository.findByRunUuidAndUserId(runUuid, user.getId()).orElse(run);
+        }
+
         Wallet wallet = walletService.getOrCreateWallet(user);
         return toDto(run, wallet.getAvailable());
+    }
+
+    public WorkspaceRunDto cancelRunByUser(User user, String runUuid) {
+        WorkspaceRun run = runRepository.findByRunUuidAndUserId(runUuid, user.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("WorkspaceRun", "runUuid", runUuid));
+        if (isActiveStatus(run.getStatus())) {
+            Future<?> fut = activeFutures.remove(runUuid);
+            if (fut != null) {
+                fut.cancel(true);
+            }
+            failAndRefundIfActive(
+                    runUuid,
+                    "Người dùng đã hủy tác vụ — đã hoàn tiền tự động.",
+                    "CANCELLED",
+                    "cancelled"
+            );
+        }
+        WorkspaceRun refreshed = runRepository.findByRunUuidAndUserId(runUuid, user.getId()).orElse(run);
+        Wallet wallet = walletService.getOrCreateWallet(user);
+        return toDto(refreshed, wallet.getAvailable());
+    }
+
+    public WorkspaceRunDto cancelRunByAdmin(String runUuid) {
+        WorkspaceRun run = runRepository.findByRunUuid(runUuid)
+                .orElseThrow(() -> new ResourceNotFoundException("WorkspaceRun", "runUuid", runUuid));
+        if (isActiveStatus(run.getStatus())) {
+            Future<?> fut = activeFutures.remove(runUuid);
+            if (fut != null) {
+                fut.cancel(true);
+            }
+            failAndRefundIfActive(
+                    runUuid,
+                    "Quản trị viên đã hủy tác vụ — đã hoàn tiền tự động.",
+                    "CANCELLED",
+                    "cancelled"
+            );
+        }
+        WorkspaceRun refreshed = runRepository.findByRunUuid(runUuid).orElse(run);
+        return toDto(refreshed, null);
     }
 
     public List<WorkspaceRunDto> listQueue(User user, int limit) {
@@ -114,6 +216,36 @@ public class WorkspaceRunService {
                 .stream()
                 .map(run -> toDto(run, wallet.getAvailable()))
                 .toList();
+    }
+
+    public Page<WorkspaceRun> searchAdminRuns(
+            String query,
+            String kind,
+            Collection<String> allowedKinds,
+            String status,
+            int page,
+            int size
+    ) {
+        int safePage = Math.max(0, page);
+        int safeSize = (size > 0 && size <= 100) ? size : 30;
+        boolean kindsEmpty = allowedKinds == null || allowedKinds.isEmpty();
+        Collection<String> safeKinds = kindsEmpty ? List.of("__NONE__") : allowedKinds;
+        return runRepository.searchAdminRuns(
+                query != null ? query.trim() : null,
+                kind != null ? kind.trim() : null,
+                safeKinds,
+                kindsEmpty,
+                status != null ? status.trim() : null,
+                PageRequest.of(safePage, safeSize)
+        );
+    }
+
+    public long countByKinds(Collection<String> kinds) {
+        return runRepository.countByKindIn(kinds);
+    }
+
+    public long countByKindsAndStatus(Collection<String> kinds, String status) {
+        return runRepository.countByKindInAndStatus(kinds, status);
     }
 
     private WorkspaceRunDto toDto(WorkspaceRun run, BigDecimal availableBalance) {
@@ -137,6 +269,9 @@ public class WorkspaceRunService {
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
         RunProgressUpdater updater = (stage, partialStream) -> tx.executeWithoutResult(s ->
                 runRepository.findByRunUuidAndUserId(runUuid, userId).ifPresent(r -> {
+                    if (!isActiveStatus(r.getStatus())) {
+                        return;
+                    }
                     if (stage != null && !stage.isBlank()) {
                         r.setStage(stage);
                     }
@@ -152,40 +287,72 @@ public class WorkspaceRunService {
             String resultJson = toJson(resultObj);
 
             tx.executeWithoutResult(s -> {
-                WorkspaceRun run = runRepository.findByRunUuidAndUserId(runUuid, userId).orElse(null);
                 User owner = userRepository.findById(userId).orElse(null);
-                if (run == null || owner == null) {
+                if (owner == null) {
                     return;
                 }
-                if (cost.compareTo(BigDecimal.ZERO) > 0) {
+                int updated = runRepository.transitionActiveRun(
+                        runUuid,
+                        "DONE",
+                        "saving",
+                        resultJson,
+                        null,
+                        false,
+                        LocalDateTime.now()
+                );
+                if (updated == 1 && cost.compareTo(BigDecimal.ZERO) > 0) {
                     walletService.settleCredits(owner, cost, runUuid);
                 }
-                run.setStatus("DONE");
-                run.setStage("saving");
-                run.setResultJson(resultJson);
-                run.setFinishedAt(LocalDateTime.now());
-                runRepository.save(run);
             });
-        } catch (Exception ex) {
+        } catch (Throwable ex) {
             log.warn("Workspace run {} failed: {}", runUuid, ex.getMessage());
-            tx.executeWithoutResult(s -> {
-                WorkspaceRun run = runRepository.findByRunUuidAndUserId(runUuid, userId).orElse(null);
-                User owner = userRepository.findById(userId).orElse(null);
-                boolean didRefund = false;
-                if (owner != null && cost.compareTo(BigDecimal.ZERO) > 0) {
-                    walletService.refundCredits(owner, cost, runUuid);
-                    didRefund = true;
-                }
-                if (run != null) {
-                    run.setStatus("FAILED");
-                    run.setStage("failed");
-                    run.setRefunded(didRefund);
-                    run.setErrorMessage(ex.getMessage());
-                    run.setFinishedAt(LocalDateTime.now());
-                    runRepository.save(run);
-                }
-            });
+            String errMsg = ex.getMessage() != null && !ex.getMessage().isBlank()
+                    ? ex.getMessage()
+                    : ex.getClass().getSimpleName();
+            failAndRefundIfActive(runUuid, errMsg, "FAILED", "failed");
+            if (ex instanceof Error err && !(ex instanceof AssertionError)) {
+                throw err;
+            }
+        } finally {
+            activeFutures.remove(runUuid);
         }
+    }
+
+    void failAndRefundIfActive(String runUuid, String errorMessage, String targetStatus, String targetStage) {
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        tx.executeWithoutResult(s -> {
+            WorkspaceRun run = runRepository.findByRunUuid(runUuid).orElse(null);
+            if (run == null || !isActiveStatus(run.getStatus())) {
+                return;
+            }
+            BigDecimal cost = run.getCostCredits() != null ? run.getCostCredits() : BigDecimal.ZERO;
+            User owner = run.getUser() != null ? userRepository.findById(run.getUser().getId()).orElse(null) : null;
+            boolean shouldRefund = owner != null
+                    && cost.compareTo(BigDecimal.ZERO) > 0
+                    && !Boolean.TRUE.equals(run.getRefunded());
+
+            int updated = runRepository.transitionActiveRun(
+                    runUuid,
+                    targetStatus,
+                    targetStage,
+                    null,
+                    errorMessage,
+                    shouldRefund,
+                    LocalDateTime.now()
+            );
+            if (updated == 1 && shouldRefund) {
+                walletService.refundCredits(owner, cost, runUuid);
+            }
+        });
+    }
+
+    private static boolean isActiveStatus(String status) {
+        return "RUNNING".equalsIgnoreCase(status) || "QUEUED".equalsIgnoreCase(status);
+    }
+
+    private static boolean isStale(WorkspaceRun run) {
+        LocalDateTime ref = run.getUpdatedAt() != null ? run.getUpdatedAt() : run.getCreatedAt();
+        return ref != null && ref.isBefore(LocalDateTime.now().minusMinutes(STALE_RUN_TIMEOUT_MINUTES));
     }
 
     private static String toJson(Object obj) {

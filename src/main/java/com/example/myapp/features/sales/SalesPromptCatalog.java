@@ -573,7 +573,11 @@ public final class SalesPromptCatalog {
     }
 
     public static String buildSystemPrompt() {
-        return """
+        return buildSystemPrompt(null);
+    }
+
+    public static String buildSystemPrompt(String extraDirective) {
+        String base = """
                 Bạn là Đạo diễn Video Marketing & Chuyên gia Kịch bản TVC TMĐT (TikTok Shop, Shopee Video, Reels).
                 Hãy phân tích thông tin sản phẩm và trả về DUY NHẤT một JSON object hợp lệ (không bọc markdown ```):
                 {
@@ -600,6 +604,10 @@ public final class SalesPromptCatalog {
                 4. Mỗi voiceoverText viết bằng tiếng Việt tự nhiên (1-3 câu ngắn), khớp thời lượng cảnh, không dùng ký tự markdown.
                 5. Nếu người dùng cung cấp CTA chốt đơn, hãy đưa nguyên văn hoặc kết thúc lời thoại voiceover cuối cùng bằng câu CTA đó một cách tự nhiên.
                 """;
+        if (extraDirective == null || extraDirective.isBlank()) {
+            return base;
+        }
+        return base + "\nCHỈ DẪN BỔ SUNG TỪ QUẢN TRỊ VIÊN:\n" + extraDirective.trim();
     }
 
     public static String buildUserPrompt(CreateSalesStoryboardRequest req, int targetSeconds) {

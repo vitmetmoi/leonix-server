@@ -52,6 +52,19 @@ public class ThreadImportService {
     private final FfmpegMediaService ffmpegMediaService;
 
     public ThreadPostDto importPublicThread(String rawUrl) {
+        return importPublicThread(rawUrl, false);
+    }
+
+    public ThreadPostDto importPublicThread(String rawUrl, boolean bypassAdminFlags) {
+        MarketingFeatureConfig cfg = configService != null ? configService.getOrCreateConfig() : null;
+        if (!bypassAdminFlags && cfg != null) {
+            if (Boolean.FALSE.equals(cfg.getThreadIsActive())) {
+                throw new IllegalArgumentException("Tính năng Threads Video hiện đang tạm bảo trì bởi Quản trị viên.");
+            }
+            if (Boolean.FALSE.equals(cfg.getThreadImportEnabled())) {
+                throw new IllegalArgumentException("Tính năng nhập link Threads tạm tắt — vui lòng dùng chế độ tự nhập nội dung bên dưới.");
+            }
+        }
         String cleanUrl = rawUrl != null ? rawUrl.trim() : "";
         URI uri;
         try {
@@ -194,6 +207,28 @@ public class ThreadImportService {
                 .build();
     }
 
+    public static String buildSpeechNormSystemPrompt(String extraDirective) {
+        String base = """
+                Bạn là chuyên gia biên tập lời thoại video ngắn tiếng Việt.
+                Chuyển danh sách bài viết mạng xã hội dưới đây thành văn nói tự nhiên (bỏ link URL thừa, bỏ hashtag spam, giữ trọn ý nghĩa & con số).
+                Trả về DUY NHẤT JSON: { "texts": ["đoạn 1...", "đoạn 2..."] } với ĐÚNG số phần tử như đầu vào.
+                """;
+        return (extraDirective == null || extraDirective.isBlank())
+                ? base
+                : base + "\nChỉ dẫn bổ sung từ Quản trị viên:\n" + extraDirective.trim();
+    }
+
+    public static String buildCaptionSystemPrompt(String extraDirective) {
+        String base = """
+                Bạn là Content Creator chuyên viết caption giữ chân người xem cho TikTok, Reels và Threads tại Việt Nam.
+                Từ nội dung video bên dưới, viết 1 caption ngắn gọn cuốn hút (mở đầu gây tò mò + tóm tắt giá trị + câu hỏi mở kích thích bình luận) kèm 4-6 hashtag phù hợp.
+                Trả về DUY NHẤT JSON object hợp lệ: { "caption": "nội dung caption và hashtags" }.
+                """;
+        return (extraDirective == null || extraDirective.isBlank())
+                ? base
+                : base + "\nChỉ dẫn bổ sung từ Quản trị viên:\n" + extraDirective.trim();
+    }
+
     public List<String> normalizeSpeechTexts(List<String> texts) {
         if (texts == null || texts.isEmpty()) {
             return Collections.emptyList();
@@ -202,14 +237,19 @@ public class ThreadImportService {
                 .map(t -> t == null ? "" : t.trim())
                 .toList();
 
+        MarketingFeatureConfig cfg = configService != null ? configService.getOrCreateConfig() : null;
+        if (cfg != null && Boolean.FALSE.equals(cfg.getThreadIsActive())) {
+            throw new IllegalArgumentException("Tính năng Threads Video hiện đang tạm bảo trì bởi Quản trị viên.");
+        }
+        if (cfg != null && Boolean.FALSE.equals(cfg.getThreadSpeechNormLlmEnabled())) {
+            return cleanInput.stream().map(ThreadImportService::basicSpeechNormalize).toList();
+        }
+
         try {
-            String sys = """
-                    Bạn là chuyên gia biên tập lời thoại video ngắn tiếng Việt.
-                    Chuyển danh sách bài viết mạng xã hội dưới đây thành văn nói tự nhiên (bỏ link URL thừa, bỏ hashtag spam, giữ trọn ý nghĩa & con số).
-                    Trả về DUY NHẤT JSON: { "texts": ["đoạn 1...", "đoạn 2..."] } với ĐÚNG số phần tử như đầu vào.
-                    """;
+            String sys = buildSpeechNormSystemPrompt(cfg != null ? cfg.getThreadPromptExtra() : null);
             String userMsg = MAPPER.writeValueAsString(Map.of("texts", cleanInput));
-            ScriptLlmClient.RawCompletionResult raw = llmHelper.complete(sys, userMsg, String.join(" ", cleanInput), "vi", 2048);
+            ScriptLlmClient.RawCompletionResult raw = llmHelper.completeThread(
+                    sys, userMsg, String.join(" ", cleanInput), "vi", 2048);
             JsonNode root = llmHelper.parseJsonResult(raw.text());
             if (root != null && root.path("texts").isArray() && root.path("texts").size() == cleanInput.size()) {
                 List<String> out = new ArrayList<>();
@@ -236,17 +276,22 @@ public class ThreadImportService {
         }
 
         MarketingFeatureConfig cfg = configService.getOrCreateConfig();
+        if (Boolean.FALSE.equals(cfg.getThreadIsActive())) {
+            throw new IllegalArgumentException("Tính năng Threads Video hiện đang tạm bảo trì bởi Quản trị viên.");
+        }
+        try {
+            llmHelper.getThreadLlmConfig(1024);
+        } catch (IllegalStateException ex) {
+            throw new IllegalArgumentException(ex.getMessage(), ex);
+        }
+
         BigDecimal cost = cfg.getThreadCaptionCost() != null ? cfg.getThreadCaptionCost() : new BigDecimal("233.00");
+        String sys = buildCaptionSystemPrompt(cfg.getThreadPromptExtra());
 
         return workspaceRunService.startAsyncRun(user, "thread_caption", "tcap", cost, Map.of("texts", clean), progress -> {
             progress.updateStage("writing", null);
-            String sys = """
-                    Bạn là Content Creator chuyên viết caption giữ chân người xem cho TikTok, Reels và Threads tại Việt Nam.
-                    Từ nội dung video bên dưới, viết 1 caption ngắn gọn cuốn hút (mở đầu gây tò mò + tóm tắt giá trị + câu hỏi mở kích thích bình luận) kèm 4-6 hashtag phù hợp.
-                    Trả về DUY NHẤT JSON object hợp lệ: { "caption": "nội dung caption và hashtags" }.
-                    """;
             String userMsg = "Nội dung các đoạn trong video:\n- " + String.join("\n- ", clean);
-            ScriptLlmClient.RawCompletionResult raw = llmHelper.complete(sys, userMsg, String.join("\n", clean), "vi", 1024);
+            ScriptLlmClient.RawCompletionResult raw = llmHelper.completeThread(sys, userMsg, String.join("\n", clean), "vi", 1024);
             progress.updateStage("checking", raw.text());
             JsonNode root = llmHelper.parseJsonResult(raw.text());
             String caption = root != null ? root.path("caption").asText("").trim() : "";
@@ -258,6 +303,20 @@ public class ThreadImportService {
     }
 
     public Map<String, String> renderShortVideoServer(ThreadActionRequests.RenderShortVideoRequest req) {
+        MarketingFeatureConfig cfg = configService != null ? configService.getOrCreateConfig() : null;
+        String stem = req.getOutputStem() != null ? req.getOutputStem().trim().toLowerCase(Locale.ROOT) : "";
+        boolean isFaceless = stem.startsWith("faceless");
+        if (cfg != null) {
+            if (isFaceless && Boolean.FALSE.equals(cfg.getFacelessIsActive())) {
+                throw new IllegalArgumentException("Tính năng Faceless Video hiện đang tạm bảo trì bởi Quản trị viên.");
+            }
+            if (!isFaceless && Boolean.FALSE.equals(cfg.getThreadIsActive())) {
+                throw new IllegalArgumentException("Tính năng Threads Video hiện đang tạm bảo trì bởi Quản trị viên.");
+            }
+            if (isFaceless && Boolean.FALSE.equals(cfg.getFacelessServerRenderEnabled())) {
+                throw new IllegalArgumentException("Xuất video FFmpeg phía máy chủ cho Faceless hiện đang tắt — vui lòng xuất trực tiếp trên trình duyệt.");
+            }
+        }
         double dur = req.getDurationSeconds() != null && req.getDurationSeconds() > 0 ? req.getDurationSeconds() : 8.0;
         double voiceVol = req.getVoiceVolume() != null ? req.getVoiceVolume() : 1.0;
         double bgmVol = req.getBgmVolume() != null ? req.getBgmVolume() : 0.20;

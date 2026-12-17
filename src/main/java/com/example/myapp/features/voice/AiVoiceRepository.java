@@ -15,5 +15,6 @@ public interface AiVoiceRepository extends JpaRepository<AiVoice, Long> {
     List<AiVoice> findAllByAiProviderIdAndVoiceIdIn(String providerId, Collection<String> voiceIds);
     long countByAiProviderId(String providerId);
     long countByAiProviderIdAndIsActiveTrue(String providerId);
+    long countByIsActiveTrue();
     void deleteAllByAiProviderIdAndIdIn(String providerId, Collection<Long> ids);
 }

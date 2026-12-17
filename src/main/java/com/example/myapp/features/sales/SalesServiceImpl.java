@@ -13,6 +13,9 @@ import com.example.myapp.features.generator.dto.AiJobResponse;
 import com.example.myapp.features.generator.dto.CreateImageJobRequest;
 import com.example.myapp.features.generator.dto.CreateVideoJobRequest;
 import com.example.myapp.features.generator.dto.CreateVoiceJobRequest;
+import com.example.myapp.features.marketing.MarketingConfigService;
+import com.example.myapp.features.marketing.MarketingFeatureConfig;
+import com.example.myapp.features.marketing.MarketingLlmHelper;
 import com.example.myapp.features.sales.dto.*;
 import com.example.myapp.features.script.ScriptConfig;
 import com.example.myapp.features.script.ScriptConfigRepository;
@@ -24,8 +27,8 @@ import com.example.myapp.features.workspace.ProjectRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -53,7 +56,6 @@ import java.util.regex.Pattern;
  * TVC consistency, TTS/BGM mixing, and final MP4 export.
  */
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class SalesServiceImpl implements SalesService {
 
@@ -68,6 +70,80 @@ public class SalesServiceImpl implements SalesService {
     private final WalletService walletService;
     private final ProjectRepository projectRepository;
     private final FfmpegMediaService ffmpegMediaService;
+    private final MarketingConfigService marketingConfigService;
+    private final MarketingLlmHelper marketingLlmHelper;
+
+    public SalesServiceImpl(
+            SalesEditorDraftRepository draftRepository,
+            SalesStoryboardRepository storyboardRepository,
+            AiModelRepository aiModelRepository,
+            AiGatewayService aiGatewayService,
+            AiJobService aiJobService,
+            AiJobRepository aiJobRepository,
+            ScriptConfigRepository scriptConfigRepository,
+            ScriptLlmClient scriptLlmClient,
+            WalletService walletService,
+            ProjectRepository projectRepository,
+            FfmpegMediaService ffmpegMediaService
+    ) {
+        this(
+                draftRepository,
+                storyboardRepository,
+                aiModelRepository,
+                aiGatewayService,
+                aiJobService,
+                aiJobRepository,
+                scriptConfigRepository,
+                scriptLlmClient,
+                walletService,
+                projectRepository,
+                ffmpegMediaService,
+                null,
+                null
+        );
+    }
+
+    @Autowired
+    public SalesServiceImpl(
+            SalesEditorDraftRepository draftRepository,
+            SalesStoryboardRepository storyboardRepository,
+            AiModelRepository aiModelRepository,
+            AiGatewayService aiGatewayService,
+            AiJobService aiJobService,
+            AiJobRepository aiJobRepository,
+            ScriptConfigRepository scriptConfigRepository,
+            ScriptLlmClient scriptLlmClient,
+            WalletService walletService,
+            ProjectRepository projectRepository,
+            FfmpegMediaService ffmpegMediaService,
+            MarketingConfigService marketingConfigService,
+            MarketingLlmHelper marketingLlmHelper
+    ) {
+        this.draftRepository = draftRepository;
+        this.storyboardRepository = storyboardRepository;
+        this.aiModelRepository = aiModelRepository;
+        this.aiGatewayService = aiGatewayService;
+        this.aiJobService = aiJobService;
+        this.aiJobRepository = aiJobRepository;
+        this.scriptConfigRepository = scriptConfigRepository;
+        this.scriptLlmClient = scriptLlmClient;
+        this.walletService = walletService;
+        this.projectRepository = projectRepository;
+        this.ffmpegMediaService = ffmpegMediaService;
+        this.marketingConfigService = marketingConfigService;
+        this.marketingLlmHelper = marketingLlmHelper;
+    }
+
+    private MarketingFeatureConfig ensureSalesActive() {
+        if (marketingConfigService == null) {
+            return null;
+        }
+        MarketingFeatureConfig cfg = marketingConfigService.getOrCreateConfig();
+        if (cfg != null && Boolean.FALSE.equals(cfg.getSalesIsActive())) {
+            throw new IllegalArgumentException("Tính năng Video Bán Hàng AI hiện đang tạm bảo trì bởi Quản trị viên.");
+        }
+        return cfg;
+    }
 
     private final Set<String> inFlightMixKeys = ConcurrentHashMap.newKeySet();
 
@@ -170,6 +246,7 @@ public class SalesServiceImpl implements SalesService {
     @Override
     @Transactional
     public SalesStoryboardResponse createStoryboard(User user, CreateSalesStoryboardRequest request) {
+        MarketingFeatureConfig mCfg = ensureSalesActive();
         List<String> productImages = cleanStringList(request.getProductImages(), 4);
         List<String> contextImages = cleanStringList(request.getContextImages(), 4);
         String productName = trimToNull(request.getProductName());
@@ -190,7 +267,12 @@ public class SalesServiceImpl implements SalesService {
         AiModel model = aiModelRepository.findById(request.getModelId().trim())
                 .orElseThrow(() -> new ResourceNotFoundException("AiModel", "id", request.getModelId()));
 
-        int sceneCount = request.getSceneCount() != null ? Math.max(1, Math.min(4, request.getSceneCount())) : 1;
+        int maxAllowedScenes = (mCfg != null && mCfg.getSalesMaxScenes() != null)
+                ? Math.max(1, Math.min(4, mCfg.getSalesMaxScenes()))
+                : 4;
+        int sceneCount = request.getSceneCount() != null
+                ? Math.max(1, Math.min(maxAllowedScenes, request.getSceneCount()))
+                : 1;
         int targetSeconds = parseSeconds(request.getDuration(), 10);
 
         List<String> combinedRefs = combineRefs(productImages, contextImages);
@@ -322,6 +404,7 @@ public class SalesServiceImpl implements SalesService {
     @Override
     @Transactional
     public SalesStoryboardResponse regenerateScript(User user, String storyboardUuid) {
+        ensureSalesActive();
         SalesStoryboard entity = findOwnedStoryboard(user, storyboardUuid);
         CreateSalesStoryboardRequest req = toCreationRequest(entity);
         int sceneCount = entity.getSceneCount() != null ? Math.max(1, Math.min(4, entity.getSceneCount())) : 1;
@@ -542,6 +625,7 @@ public class SalesServiceImpl implements SalesService {
     @Override
     @Transactional
     public SalesStoryboardResponse generateStills(User user, String storyboardUuid, GenerateSalesStillsRequest request) {
+        ensureSalesActive();
         SalesStoryboard entity = findOwnedStoryboard(user, storyboardUuid);
         AiModel imageModel = aiModelRepository.findById(request.getImageModelId().trim())
                 .orElseThrow(() -> new ResourceNotFoundException("AiModel", "id", request.getImageModelId()));
@@ -699,6 +783,7 @@ public class SalesServiceImpl implements SalesService {
     @Override
     @Transactional
     public SalesStoryboardResponse generateTvcImage(User user, String storyboardUuid, GenerateSalesTvcImageRequest request) {
+        ensureSalesActive();
         SalesStoryboard entity = findOwnedStoryboard(user, storyboardUuid);
         AiModel imageModel = aiModelRepository.findById(request.getImageModelId().trim())
                 .orElseThrow(() -> new ResourceNotFoundException("AiModel", "id", request.getImageModelId()));
@@ -815,6 +900,7 @@ public class SalesServiceImpl implements SalesService {
     @Override
     @Transactional
     public SalesStoryboardResponse renderStoryboard(User user, String storyboardUuid, RenderSalesStoryboardRequest request) {
+        MarketingFeatureConfig mCfg = ensureSalesActive();
         SalesStoryboard entity = findOwnedStoryboard(user, storyboardUuid);
 
         RenderSalesStoryboardRequest safeReq = request != null ? request : new RenderSalesStoryboardRequest();
@@ -923,10 +1009,13 @@ public class SalesServiceImpl implements SalesService {
                         && scene.getVoiceoverText() != null
                         && !scene.getVoiceoverText().isBlank()) {
                     try {
+                        String voiceModel = (mCfg != null && mCfg.getSalesVoiceModelId() != null && !mCfg.getSalesVoiceModelId().isBlank())
+                                ? mCfg.getSalesVoiceModelId().trim()
+                                : "elevenlabs-multilingual-v2";
                         AiJobResponse voiceJob = aiJobService.createVoiceJob(
                                 user,
                                 CreateVoiceJobRequest.builder()
-                                        .model("elevenlabs-multilingual-v2")
+                                        .model(voiceModel)
                                         .text(scene.getVoiceoverText())
                                         .voiceId(entity.getVoiceId())
                                         .projectId(entity.getProjectId())
@@ -1313,13 +1402,24 @@ public class SalesServiceImpl implements SalesService {
             List<String> combinedRefs,
             SalesTvcSettingsDto tvcSettings
     ) {
-        ScriptConfig scriptConfig = scriptConfigRepository.findByConfigKey("DEFAULT").orElse(null);
+        MarketingFeatureConfig mCfg = marketingConfigService != null ? marketingConfigService.getOrCreateConfig() : null;
+        ScriptConfig scriptConfig = null;
+        if (marketingLlmHelper != null) {
+            try {
+                scriptConfig = marketingLlmHelper.getSalesLlmConfig(4096);
+            } catch (Exception ex) {
+                log.debug("Sales Gateway LLM config unavailable, falling back to template: {}", ex.getMessage());
+            }
+        } else {
+            scriptConfig = scriptConfigRepository.findByConfigKey("DEFAULT").orElse(null);
+        }
         if (scriptConfig != null
                 && Boolean.TRUE.equals(scriptConfig.getIsActive())
                 && scriptConfig.getModelId() != null
                 && !scriptConfig.getModelId().isBlank()) {
             try {
-                String systemPrompt = SalesPromptCatalog.buildSystemPrompt();
+                String systemPrompt = SalesPromptCatalog.buildSystemPrompt(
+                        mCfg != null ? mCfg.getSalesSystemPromptExtra() : null);
                 String userPrompt = SalesPromptCatalog.buildUserPrompt(req, targetSeconds);
                 ScriptLlmClient.RawCompletionResult completion = scriptLlmClient.generateRawCompletion(
                         scriptConfig,

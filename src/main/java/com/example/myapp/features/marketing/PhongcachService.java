@@ -54,6 +54,9 @@ public class PhongcachService {
 
     public WorkspaceRunDto createSceneRun(User user, CreateStyleSceneRequest request) {
         MarketingFeatureConfig cfg = configService.getOrCreateConfig();
+        if (Boolean.FALSE.equals(cfg.getPhongcachIsActive())) {
+            throw new IllegalStateException("Tính năng Video Phong Cách hiện đang tạm bảo trì bởi Quản trị viên.");
+        }
         BigDecimal cost = cfg.getPhongcachSceneCost() != null ? cfg.getPhongcachSceneCost() : new BigDecimal("50.00");
 
         int duration = request.getDuration() != null ? request.getDuration() : 8;
@@ -62,14 +65,15 @@ public class PhongcachService {
                 ? request.getTemplateName().trim()
                 : "Phong cách #" + templateId;
         String cleanContent = request.getContent().trim();
+        String extraPrompt = cfg.getPhongcachSystemPromptExtra();
 
         return workspaceRunService.startAsyncRun(user, "scene_write", "scn", cost, request, progress -> {
             progress.updateStage("writing", null);
-            String sysPrompt = buildSceneWriterSystemPrompt(duration);
+            String sysPrompt = buildSceneWriterSystemPrompt(duration, extraPrompt);
             String userPrompt = buildSceneWriterUserPrompt(templateId, templateName, request.getTemplateBlurb(),
                     request.getTemplateGenre(), request.getTemplateTechniques(), cleanContent, duration);
 
-            ScriptLlmClient.RawCompletionResult raw = llmHelper.complete(
+            ScriptLlmClient.RawCompletionResult raw = llmHelper.completePhongcach(
                     sysPrompt,
                     userPrompt,
                     cleanContent,
@@ -87,7 +91,7 @@ public class PhongcachService {
                         + String.join("\n- ", check.violations())
                         + "\n\nHãy sửa lại toàn bộ file HTML hợp lệ (không giải thích, trả về nguyên file HTML hoàn chỉnh):\n"
                         + candidateHtml;
-                ScriptLlmClient.RawCompletionResult repaired = llmHelper.complete(
+                ScriptLlmClient.RawCompletionResult repaired = llmHelper.completePhongcach(
                         sysPrompt,
                         fixPrompt,
                         cleanContent,
@@ -120,6 +124,10 @@ public class PhongcachService {
     }
 
     public WorkspaceRunDto repairSceneRun(User user, String sceneUuid, String runtimeError) {
+        MarketingFeatureConfig cfg = configService.getOrCreateConfig();
+        if (Boolean.FALSE.equals(cfg.getPhongcachIsActive())) {
+            throw new IllegalStateException("Tính năng Video Phong Cách hiện đang tạm bảo trì bởi Quản trị viên.");
+        }
         StyleScene existing = styleSceneRepository.findBySceneUuidAndUserId(sceneUuid, user.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("StyleScene", "sceneUuid", sceneUuid));
 
@@ -129,16 +137,17 @@ public class PhongcachService {
 
         final String oldHtml = existing.getHtmlCode();
         final int duration = existing.getDurationSeconds() != null ? existing.getDurationSeconds() : 8;
+        final String extraPrompt = cfg.getPhongcachSystemPromptExtra();
 
         return workspaceRunService.startAsyncRun(user, "scene_repair", "rep", BigDecimal.ZERO,
                 java.util.Map.of("sceneUuid", sceneUuid, "error", runtimeError != null ? runtimeError : ""),
                 progress -> {
                     progress.updateStage("fixing", oldHtml);
-                    String sysPrompt = buildSceneWriterSystemPrompt(duration);
+                    String sysPrompt = buildSceneWriterSystemPrompt(duration, extraPrompt);
                     String fixUser = "Cảnh HTML5 sau gặp lỗi runtime khi chạy trong trình duyệt:\nLỗi: "
                             + (runtimeError != null ? runtimeError : "Unknown runtime error")
                             + "\n\nHãy sửa lỗi triệt để và trả về DUY NHẤT file HTML hoàn chỉnh:\n\n" + oldHtml;
-                    ScriptLlmClient.RawCompletionResult repaired = llmHelper.complete(sysPrompt, fixUser, runtimeError, "vi", 8192);
+                    ScriptLlmClient.RawCompletionResult repaired = llmHelper.completePhongcach(sysPrompt, fixUser, runtimeError, "vi", 8192);
                     String nextHtml = validator.stripCodeFencesAndEnsureRuntime(repaired.text(), duration);
                     StyleSceneValidator.ValidationResult check = validator.validate(nextHtml);
                     if (!check.valid()) {
@@ -183,8 +192,8 @@ public class PhongcachService {
         return oneLine.isBlank() ? fallback : oneLine;
     }
 
-    private static String buildSceneWriterSystemPrompt(int duration) {
-        return """
+    public static String buildSceneWriterSystemPrompt(int duration, String extraDirective) {
+        String base = """
                 You are an expert Creative Technologist & Motion Graphics Director crafting deterministic 1080x1920 vertical HTML5 video scenes.
                 Return ONLY a complete self-contained HTML5 document (`<!DOCTYPE html>...</html>`, NO markdown fences, NO explanations).
 
@@ -202,6 +211,10 @@ public class PhongcachService {
                    - Use `window.VideoScene.clamp`, `lerp`, `smoothstep`, `easeOutCubic`, `easeInOutCubic` for silky choreographed motion driven purely by `t` (or a paused `gsap.timeline({ paused: true })` scrubbed via `tl.time(t)`!).
                 5. Render rich layered visuals (Canvas2D particles/shaders, SVG geometric illustrations, bold kinetic typography in Vietnamese with crisp diacritics using `Be Vietnam Pro` / `Oswald` / `Montserrat` / `Playfair Display` stacks) faithfully capturing the selected visual style AND turning every sentence/number in the user's Vietnamese content into engaging beats across 0s -> %ds!
                 """.formatted(duration, duration, duration, duration, duration);
+        if (extraDirective != null && !extraDirective.isBlank()) {
+            return base + "\nADDITIONAL CREATIVE DIRECTIVES:\n" + extraDirective.trim();
+        }
+        return base;
     }
 
     private static String buildSceneWriterUserPrompt(

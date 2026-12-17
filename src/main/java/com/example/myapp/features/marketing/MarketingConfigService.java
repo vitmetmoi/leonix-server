@@ -44,7 +44,210 @@ public class MarketingConfigService {
                 .ffmpegAvailable(ffmpegMediaService.isAvailable())
                 .sttConfigured(cfg.getSttEndpointUrl() != null && !cfg.getSttEndpointUrl().isBlank())
                 .sttCostPerMinute(cfg.getSttCostPerMinute())
+                .phongcachActive(!Boolean.FALSE.equals(cfg.getPhongcachIsActive()))
+                .bannerActive(!Boolean.FALSE.equals(cfg.getBannerIsActive()))
+                .threadActive(!Boolean.FALSE.equals(cfg.getThreadIsActive()))
+                .threadImportEnabled(!Boolean.FALSE.equals(cfg.getThreadImportEnabled()))
+                .threadSpeechNormLlmEnabled(!Boolean.FALSE.equals(cfg.getThreadSpeechNormLlmEnabled()))
+                .facelessActive(!Boolean.FALSE.equals(cfg.getFacelessIsActive()))
+                .facelessMaxScriptChars(cfg.getFacelessMaxScriptChars() != null ? cfg.getFacelessMaxScriptChars() : 5000)
+                .facelessSegmentMaxChars(cfg.getFacelessSegmentMaxChars() != null ? cfg.getFacelessSegmentMaxChars() : 220)
+                .facelessServerRenderEnabled(!Boolean.FALSE.equals(cfg.getFacelessServerRenderEnabled()))
+                .facelessAiAssistEnabled(Boolean.TRUE.equals(cfg.getFacelessAiAssistEnabled()))
+                .facelessScriptCost(cfg.getFacelessScriptCost() != null ? cfg.getFacelessScriptCost() : new BigDecimal("100.00"))
+                .salesActive(!Boolean.FALSE.equals(cfg.getSalesIsActive()))
+                .salesDefaultVideoModelId(cfg.getSalesDefaultVideoModelId())
+                .salesDefaultImageModelId(cfg.getSalesDefaultImageModelId())
+                .salesVoiceModelId(cfg.getSalesVoiceModelId() != null ? cfg.getSalesVoiceModelId() : "elevenlabs-multilingual-v2")
+                .salesMaxScenes(cfg.getSalesMaxScenes() != null ? cfg.getSalesMaxScenes() : 4)
                 .build();
+    }
+
+    @Transactional
+    public MarketingFeatureConfig updatePhongcachConfig(
+            String modelId,
+            BigDecimal sceneCost,
+            Double temperature,
+            Integer maxTokens,
+            Integer timeoutMs,
+            String systemPromptExtra,
+            Boolean isActive
+    ) {
+        MarketingFeatureConfig cfg = getOrCreateConfig();
+        cfg.setPhongcachModelId(trimOrNull(modelId));
+        if (sceneCost != null) {
+            cfg.setPhongcachSceneCost(clampNonNegative(sceneCost));
+        }
+        if (temperature != null) {
+            cfg.setPhongcachTemperature(clampTemp(temperature));
+        }
+        if (maxTokens != null) {
+            cfg.setPhongcachMaxTokens(clampTokens(maxTokens));
+        }
+        if (timeoutMs != null) {
+            cfg.setPhongcachTimeoutMs(clampTimeout(timeoutMs));
+        }
+        if (systemPromptExtra != null) {
+            cfg.setPhongcachSystemPromptExtra(trimOrNull(systemPromptExtra));
+        }
+        if (isActive != null) {
+            cfg.setPhongcachIsActive(isActive);
+        }
+        return configRepository.save(cfg);
+    }
+
+    @Transactional
+    public MarketingFeatureConfig updateSalesConfig(
+            String llmModelId,
+            Double temperature,
+            Integer maxTokens,
+            Integer timeoutMs,
+            String systemPromptExtra,
+            String defaultVideoModelId,
+            String defaultImageModelId,
+            String voiceModelId,
+            Integer maxScenes,
+            Boolean isActive
+    ) {
+        MarketingFeatureConfig cfg = getOrCreateConfig();
+        cfg.setSalesLlmModelId(trimOrNull(llmModelId));
+        if (temperature != null) cfg.setSalesLlmTemperature(clampTemp(temperature));
+        if (maxTokens != null) cfg.setSalesLlmMaxTokens(clampTokens(maxTokens));
+        if (timeoutMs != null) cfg.setSalesLlmTimeoutMs(clampTimeout(timeoutMs));
+        if (systemPromptExtra != null) cfg.setSalesSystemPromptExtra(trimOrNull(systemPromptExtra));
+        cfg.setSalesDefaultVideoModelId(trimOrNull(defaultVideoModelId));
+        cfg.setSalesDefaultImageModelId(trimOrNull(defaultImageModelId));
+        String cleanVoice = trimOrNull(voiceModelId);
+        cfg.setSalesVoiceModelId(cleanVoice != null ? cleanVoice : "elevenlabs-multilingual-v2");
+        if (maxScenes != null) {
+            cfg.setSalesMaxScenes(Math.max(1, Math.min(4, maxScenes)));
+        }
+        if (isActive != null) {
+            cfg.setSalesIsActive(isActive);
+        }
+        return configRepository.save(cfg);
+    }
+
+    @Transactional
+    public MarketingFeatureConfig updateBannerConfig(
+            String llmModelId,
+            Double temperature,
+            Integer maxTokens,
+            Integer timeoutMs,
+            String systemPromptExtra,
+            BigDecimal bannerBriefCost,
+            String recommendedImageModelId,
+            Boolean isActive
+    ) {
+        MarketingFeatureConfig cfg = getOrCreateConfig();
+        cfg.setBannerLlmModelId(trimOrNull(llmModelId));
+        if (temperature != null) cfg.setBannerLlmTemperature(clampTemp(temperature));
+        if (maxTokens != null) cfg.setBannerLlmMaxTokens(clampTokens(maxTokens));
+        if (timeoutMs != null) cfg.setBannerLlmTimeoutMs(clampTimeout(timeoutMs));
+        if (systemPromptExtra != null) cfg.setBannerSystemPromptExtra(trimOrNull(systemPromptExtra));
+        if (bannerBriefCost != null) cfg.setBannerBriefCost(clampNonNegative(bannerBriefCost));
+        String cleanImg = trimOrNull(recommendedImageModelId);
+        if (cleanImg != null) {
+            cfg.setBannerRecommendedModelId(cleanImg);
+        }
+        if (isActive != null) {
+            cfg.setBannerIsActive(isActive);
+        }
+        return configRepository.save(cfg);
+    }
+
+    @Transactional
+    public MarketingFeatureConfig updateThreadConfig(
+            String llmModelId,
+            Double temperature,
+            Integer maxTokens,
+            Integer timeoutMs,
+            String promptExtra,
+            BigDecimal threadCaptionCost,
+            Boolean importEnabled,
+            Boolean speechNormLlmEnabled,
+            Boolean isActive,
+            String pexelsApiKey,
+            boolean clearPexelsKey
+    ) {
+        MarketingFeatureConfig cfg = getOrCreateConfig();
+        cfg.setThreadLlmModelId(trimOrNull(llmModelId));
+        if (temperature != null) cfg.setThreadLlmTemperature(clampTemp(temperature));
+        if (maxTokens != null) cfg.setThreadLlmMaxTokens(clampTokens(maxTokens));
+        if (timeoutMs != null) cfg.setThreadLlmTimeoutMs(clampTimeout(timeoutMs));
+        if (promptExtra != null) cfg.setThreadPromptExtra(trimOrNull(promptExtra));
+        if (threadCaptionCost != null) cfg.setThreadCaptionCost(clampNonNegative(threadCaptionCost));
+        if (importEnabled != null) cfg.setThreadImportEnabled(importEnabled);
+        if (speechNormLlmEnabled != null) cfg.setThreadSpeechNormLlmEnabled(speechNormLlmEnabled);
+        if (isActive != null) cfg.setThreadIsActive(isActive);
+        applyPexelsKey(cfg, pexelsApiKey, clearPexelsKey);
+        return configRepository.save(cfg);
+    }
+
+    @Transactional
+    public MarketingFeatureConfig updateFacelessConfig(
+            Integer maxScriptChars,
+            Integer segmentMaxChars,
+            Boolean serverRenderEnabled,
+            Boolean aiAssistEnabled,
+            String llmModelId,
+            Double temperature,
+            Integer maxTokens,
+            Integer timeoutMs,
+            BigDecimal scriptCost,
+            String promptExtra,
+            BigDecimal voiceEmotionCost,
+            Boolean isActive,
+            String pexelsApiKey,
+            boolean clearPexelsKey
+    ) {
+        MarketingFeatureConfig cfg = getOrCreateConfig();
+        if (maxScriptChars != null) {
+            cfg.setFacelessMaxScriptChars(Math.max(500, Math.min(20000, maxScriptChars)));
+        }
+        if (segmentMaxChars != null) {
+            cfg.setFacelessSegmentMaxChars(Math.max(80, Math.min(500, segmentMaxChars)));
+        }
+        if (serverRenderEnabled != null) cfg.setFacelessServerRenderEnabled(serverRenderEnabled);
+        if (aiAssistEnabled != null) cfg.setFacelessAiAssistEnabled(aiAssistEnabled);
+        cfg.setFacelessLlmModelId(trimOrNull(llmModelId));
+        if (temperature != null) cfg.setFacelessLlmTemperature(clampTemp(temperature));
+        if (maxTokens != null) cfg.setFacelessLlmMaxTokens(clampTokens(maxTokens));
+        if (timeoutMs != null) cfg.setFacelessLlmTimeoutMs(clampTimeout(timeoutMs));
+        if (scriptCost != null) cfg.setFacelessScriptCost(clampNonNegative(scriptCost));
+        if (promptExtra != null) cfg.setFacelessPromptExtra(trimOrNull(promptExtra));
+        if (voiceEmotionCost != null) cfg.setVoiceEmotionCost(clampNonNegative(voiceEmotionCost));
+        if (isActive != null) cfg.setFacelessIsActive(isActive);
+        applyPexelsKey(cfg, pexelsApiKey, clearPexelsKey);
+        return configRepository.save(cfg);
+    }
+
+    private static void applyPexelsKey(MarketingFeatureConfig cfg, String apiKey, boolean clearApiKey) {
+        if (clearApiKey) {
+            cfg.setPexelsApiKeyEncrypted(null);
+        } else if (apiKey != null && !apiKey.isBlank()) {
+            cfg.setPexelsApiKeyEncrypted(apiKey.trim());
+        }
+    }
+
+    private static String trimOrNull(String v) {
+        return v != null && !v.isBlank() ? v.trim() : null;
+    }
+
+    private static BigDecimal clampNonNegative(BigDecimal v) {
+        return v.compareTo(BigDecimal.ZERO) < 0 ? BigDecimal.ZERO : v;
+    }
+
+    private static double clampTemp(double v) {
+        return Math.max(0.0, Math.min(2.0, v));
+    }
+
+    private static int clampTokens(int v) {
+        return Math.max(512, Math.min(32768, v));
+    }
+
+    private static int clampTimeout(int v) {
+        return Math.max(5000, Math.min(1800000, v));
     }
 
     @Transactional

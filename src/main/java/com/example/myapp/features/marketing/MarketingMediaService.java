@@ -27,9 +27,15 @@ public class MarketingMediaService {
     private final RestTemplate restTemplate;
 
     public PexelsSearchResponseDto searchPexelsVideos(String query, int page) {
+        return searchPexelsVideos(query, page, null);
+    }
+
+    public PexelsSearchResponseDto searchPexelsVideos(String query, int page, String overrideApiKey) {
         String cleanQuery = (query == null || query.isBlank()) ? "nature" : query.trim();
         int safePage = Math.max(1, page);
-        String apiKey = configService.resolvePexelsApiKey();
+        String apiKey = (overrideApiKey != null && !overrideApiKey.isBlank())
+                ? overrideApiKey.trim()
+                : configService.resolvePexelsApiKey();
 
         if (apiKey.isBlank()) {
             return PexelsSearchResponseDto.builder()

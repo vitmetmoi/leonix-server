@@ -136,4 +136,70 @@ class ScriptLlmClientTest {
         assertEquals("https://example.org/psychology", result.sources().get(0).getUrl());
         verify(upstreamRepo, times(2)).save(any());
     }
+
+    @Test
+    void generateRawCompletion_omitsJsonEnforcementWhenExpectJsonIsFalse() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.createServer(restTemplate);
+
+        AiModelRepository modelRepo = mock(AiModelRepository.class);
+        AiCapabilityRepository capRepo = mock(AiCapabilityRepository.class);
+        AiUpstreamEndpointRepository upstreamRepo = mock(AiUpstreamEndpointRepository.class);
+        UpstreamHttpUtil httpUtil = new UpstreamHttpUtil(restTemplate);
+
+        ScriptLlmClient client = new ScriptLlmClient(restTemplate, modelRepo, capRepo, upstreamRepo, httpUtil);
+
+        AiDispatchGroup dg = AiDispatchGroup.builder().id(20L).groupCode("dg-html").name("HTML Cluster").build();
+        AiModel model = AiModel.builder()
+                .id("claude-sonnet")
+                .name("Claude Sonnet")
+                .provider("anthropic")
+                .serviceType("SCRIPT")
+                .isActive(true)
+                .isMaintenance(false)
+                .build();
+        AiCapability cap = AiCapability.builder()
+                .id(2L)
+                .model(model)
+                .capabilityCode("script")
+                .name("Script")
+                .dispatchGroup(dg)
+                .isActive(true)
+                .build();
+        AiUpstreamEndpoint upstream = AiUpstreamEndpoint.builder()
+                .id(200L)
+                .dispatchGroup(dg)
+                .name("OpenAI Compatible Node")
+                .priority(1)
+                .endpointUrl("https://llm.example.test/v1/chat/completions")
+                .httpMethod("POST")
+                .headersTemplate("{\"Authorization\": \"Bearer {{API_KEY}}\"}")
+                .apiKeyEncrypted("sk-html-1")
+                .isActive(true)
+                .healthStatus("HEALTHY")
+                .consecutiveFailures(0)
+                .build();
+
+        when(modelRepo.findById("claude-sonnet")).thenReturn(Optional.of(model));
+        when(capRepo.findByModelIdAndIsActiveTrue("claude-sonnet")).thenReturn(List.of(cap));
+        when(upstreamRepo.findByDispatchGroupIdAndIsActiveTrueOrderByPriorityAsc(20L)).thenReturn(List.of(upstream));
+        when(upstreamRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        ScriptConfig config = ScriptConfig.builder()
+                .modelId("claude-sonnet")
+                .temperature(0.7)
+                .maxTokens(8192)
+                .build();
+
+        server.expect(requestTo("https://llm.example.test/v1/chat/completions"))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("response_format"))))
+                .andRespond(withSuccess(
+                        "{\"choices\":[{\"message\":{\"content\":\"<!DOCTYPE html><html></html>\"}}]}",
+                        MediaType.APPLICATION_JSON
+                ));
+
+        var raw = client.generateRawCompletion(config, "SYS", "USER", "ctx", "vi", false);
+        server.verify();
+        assertEquals("<!DOCTYPE html><html></html>", raw.text());
+    }
 }
