@@ -42,6 +42,11 @@ public class CreateStyleSceneRequest {
 
     private String voiceAudioUrl;
 
+    @Builder.Default
+    private Boolean subtitleEnabled = true;
+
+    private StyleSceneDto.PhongcachSubtitleConfigDto subtitleConfig;
+
     private List<SceneSegmentInput> segments;
 
     @Data
@@ -56,5 +61,7 @@ public class CreateStyleSceneRequest {
         private String visualPrompt;
         private String voiceoverText;
         private String voiceAudioUrl;
+        private Double voiceDurationSec;
+        private String srtContent;
     }
 }

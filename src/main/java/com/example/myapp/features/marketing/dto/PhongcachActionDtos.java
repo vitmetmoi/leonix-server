@@ -122,6 +122,8 @@ public class PhongcachActionDtos {
 
         private String voiceoverText;
         private String voiceAudioUrl;
+        private Double voiceDurationSec;
+        private String srtContent;
         private String instruction;
     }
 
@@ -132,6 +134,15 @@ public class PhongcachActionDtos {
     public static class EditStyleSceneSegmentsRequest {
         @NotEmpty(message = "Vui lòng chọn ít nhất 1 khoảng Thời lượng để chỉnh sửa")
         private List<SegmentEditItem> edits;
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class UpdateStyleSceneSubtitleRequest {
+        private Boolean subtitleEnabled;
+        private StyleSceneDto.PhongcachSubtitleConfigDto subtitleConfig;
     }
 
     @Data

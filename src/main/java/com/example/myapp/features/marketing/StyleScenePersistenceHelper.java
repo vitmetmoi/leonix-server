@@ -71,6 +71,31 @@ class StyleScenePersistenceHelper {
             String voiceConfigJson,
             String voiceAudioUrl
     ) {
+        return saveNewScene(userId, templateId, templateName, title, contentText, scriptTopic,
+                durationSeconds, musicEnabled, sfxEnabled, musicTrackId, htmlCode, scriptSegmentsJson,
+                voiceEnabled, voiceConfigJson, voiceAudioUrl, true, null);
+    }
+
+    @Transactional
+    public StyleScene saveNewScene(
+            Long userId,
+            String templateId,
+            String templateName,
+            String title,
+            String contentText,
+            String scriptTopic,
+            int durationSeconds,
+            boolean musicEnabled,
+            boolean sfxEnabled,
+            String musicTrackId,
+            String htmlCode,
+            String scriptSegmentsJson,
+            boolean voiceEnabled,
+            String voiceConfigJson,
+            String voiceAudioUrl,
+            boolean subtitleEnabled,
+            String subtitleConfigJson
+    ) {
         User owner = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
         StyleScene entity = StyleScene.builder()
@@ -88,6 +113,8 @@ class StyleScenePersistenceHelper {
                 .voiceEnabled(voiceEnabled)
                 .voiceConfigJson(voiceConfigJson)
                 .voiceAudioUrl(voiceAudioUrl)
+                .subtitleEnabled(subtitleEnabled)
+                .subtitleConfigJson(subtitleConfigJson)
                 .htmlCode(htmlCode)
                 .scriptSegmentsJson(scriptSegmentsJson)
                 .editCount(0)
@@ -122,6 +149,22 @@ class StyleScenePersistenceHelper {
         }
         int curEdits = existing.getEditCount() != null ? existing.getEditCount() : 0;
         existing.setEditCount(curEdits + 1);
+        return styleSceneRepository.save(existing);
+    }
+
+    @Transactional
+    public StyleScene updateSceneSubtitle(
+            Long userId,
+            String sceneUuid,
+            boolean subtitleEnabled,
+            String subtitleConfigJson
+    ) {
+        StyleScene existing = styleSceneRepository.findBySceneUuidAndUserId(sceneUuid, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("StyleScene", "sceneUuid", sceneUuid));
+        existing.setSubtitleEnabled(subtitleEnabled);
+        if (subtitleConfigJson != null) {
+            existing.setSubtitleConfigJson(subtitleConfigJson);
+        }
         return styleSceneRepository.save(existing);
     }
 }

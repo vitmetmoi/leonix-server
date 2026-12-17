@@ -240,6 +240,7 @@ public class PhongcachService {
                         normalizedSegs,
                         templateId,
                         templateName,
+                        techniques,
                         combinedStylePrompt,
                         globalExtra,
                         cleanContent,
@@ -251,6 +252,8 @@ public class PhongcachService {
                 String title = buildShortTitle(cleanContent, templateName);
                 String segJson = writeSegmentsJson(renderedSegs);
                 String voiceCfgJson = writeVoiceConfigJson(request.getVoiceConfig());
+                boolean subEnabled = resolveSubtitleEnabled(request.getSubtitleEnabled(), request.getSubtitleConfig());
+                String subCfgJson = writeSubtitleConfigJson(normalizeSubtitleConfig(subEnabled, request.getSubtitleConfig()));
                 StyleScene saved = persistenceHelper.saveNewScene(
                         user.getId(),
                         templateId,
@@ -266,7 +269,9 @@ public class PhongcachService {
                         segJson,
                         Boolean.TRUE.equals(request.getVoiceEnabled()),
                         voiceCfgJson,
-                        trimToNull(request.getVoiceAudioUrl())
+                        trimToNull(request.getVoiceAudioUrl()),
+                        subEnabled,
+                        subCfgJson
                 );
                 return toDto(saved);
             });
@@ -277,7 +282,7 @@ public class PhongcachService {
 
         return workspaceRunService.startAsyncRun(user, "scene_write", "scn", cost, request, progress -> {
             progress.updateStage("writing", null);
-            String sysPrompt = buildSceneWriterSystemPrompt(duration, extraPrompt);
+            String sysPrompt = buildSceneWriterSystemPrompt(duration, extraPrompt, techniques);
             String userPrompt = buildSceneWriterUserPrompt(templateId, templateName, blurb,
                     genre, techniques, cleanContent, duration);
 
@@ -285,6 +290,8 @@ public class PhongcachService {
             progress.updateStage("saving", candidateHtml);
             String title = buildShortTitle(cleanContent, templateName);
             String voiceCfgJson = writeVoiceConfigJson(request.getVoiceConfig());
+            boolean subEnabled = resolveSubtitleEnabled(request.getSubtitleEnabled(), request.getSubtitleConfig());
+            String subCfgJson = writeSubtitleConfigJson(normalizeSubtitleConfig(subEnabled, request.getSubtitleConfig()));
             StyleScene saved = persistenceHelper.saveNewScene(
                     user.getId(),
                     templateId,
@@ -300,7 +307,9 @@ public class PhongcachService {
                     null,
                     Boolean.TRUE.equals(request.getVoiceEnabled()),
                     voiceCfgJson,
-                    trimToNull(request.getVoiceAudioUrl())
+                    trimToNull(request.getVoiceAudioUrl()),
+                    subEnabled,
+                    subCfgJson
             );
             return toDto(saved);
         });
@@ -341,11 +350,12 @@ public class PhongcachService {
 
         StyleTemplate tpl = findStyleIfRepoAvailable(existing.getTemplateId());
         String templateName = resolveStyleName(tpl, existing.getTemplateName(), existing.getTemplateId());
+        List<String> techniques = tpl != null ? parseStringList(tpl.getTechniquesJson()) : null;
         String combinedStylePrompt = resolveCombinedStylePrompt(
                 tpl,
                 tpl != null ? tpl.getBlurb() : null,
                 tpl != null ? tpl.getGenre() : null,
-                tpl != null ? parseStringList(tpl.getTechniquesJson()) : null,
+                techniques,
                 cfg.getPhongcachSystemPromptExtra()
         );
         final String globalExtra = cfg.getPhongcachSystemPromptExtra();
@@ -368,6 +378,8 @@ public class PhongcachService {
                     .visualPrompt(patch.getVisualPrompt().trim())
                     .voiceoverText(patch.getVoiceoverText() != null ? patch.getVoiceoverText().trim() : seg.getVoiceoverText())
                     .voiceAudioUrl(patch.getVoiceAudioUrl() != null ? trimToNull(patch.getVoiceAudioUrl()) : seg.getVoiceAudioUrl())
+                    .voiceDurationSec(patch.getVoiceDurationSec() != null ? patch.getVoiceDurationSec() : seg.getVoiceDurationSec())
+                    .srtContent(patch.getSrtContent() != null ? patch.getSrtContent() : seg.getSrtContent())
                     .htmlCode(seg.getHtmlCode())
                     .build());
             if (patch.getInstruction() != null && !patch.getInstruction().isBlank()) {
@@ -381,6 +393,7 @@ public class PhongcachService {
                     updatedInputs,
                     existing.getTemplateId(),
                     templateName,
+                    techniques,
                     combinedStylePrompt,
                     globalExtra,
                     existing.getContentText(),
@@ -439,13 +452,15 @@ public class PhongcachService {
 
         final String oldHtml = existing.getHtmlCode();
         final int duration = existing.getDurationSeconds() != null ? existing.getDurationSeconds() : 8;
+        StyleTemplate repairTpl = findStyleIfRepoAvailable(existing.getTemplateId());
+        final List<String> repairTechniques = repairTpl != null ? parseStringList(repairTpl.getTechniquesJson()) : null;
         final String extraPrompt = cfg.getPhongcachSystemPromptExtra();
 
         return workspaceRunService.startAsyncRun(user, "scene_repair", "rep", BigDecimal.ZERO,
                 Map.of("sceneUuid", sceneUuid, "error", runtimeError != null ? runtimeError : ""),
                 progress -> {
                     progress.updateStage("fixing", oldHtml);
-                    String sysPrompt = buildSceneWriterSystemPrompt(duration, extraPrompt);
+                    String sysPrompt = buildSceneWriterSystemPrompt(duration, extraPrompt, repairTechniques);
                     String fixUser = "Cảnh HTML5 sau gặp lỗi runtime khi chạy trong trình duyệt:\nLỗi: "
                             + (runtimeError != null ? runtimeError : "Unknown runtime error")
                             + "\n\nHãy sửa lỗi triệt để và trả về DUY NHẤT file HTML hoàn chỉnh:\n\n" + oldHtml;
@@ -469,10 +484,30 @@ public class PhongcachService {
         return toDto(styleSceneRepository.save(existing));
     }
 
+    @Transactional
+    public StyleSceneDto updateSceneSubtitle(User user, String sceneUuid, UpdateStyleSceneSubtitleRequest req) {
+        boolean subEnabled = resolveSubtitleEnabled(
+                req != null ? req.getSubtitleEnabled() : null,
+                req != null ? req.getSubtitleConfig() : null
+        );
+        StyleSceneDto.PhongcachSubtitleConfigDto normalized = normalizeSubtitleConfig(
+                subEnabled,
+                req != null ? req.getSubtitleConfig() : null
+        );
+        StyleScene saved = persistenceHelper.updateSceneSubtitle(
+                user.getId(),
+                sceneUuid,
+                subEnabled,
+                writeSubtitleConfigJson(normalized)
+        );
+        return toDto(saved);
+    }
+
     private List<StyleSceneSegmentDto> generateSegmentsConcurrently(
             List<StyleSceneSegmentDto> segments,
             String templateId,
             String templateName,
+            List<String> techniques,
             String combinedStylePrompt,
             String globalExtra,
             String overallTopic,
@@ -483,7 +518,7 @@ public class PhongcachService {
         for (StyleSceneSegmentDto s : segments) {
             if (s.getIndex() != null) allByIndex.put(s.getIndex(), s);
         }
-        return generateSegmentsConcurrently(segments, templateId, templateName, combinedStylePrompt,
+        return generateSegmentsConcurrently(segments, templateId, templateName, techniques, combinedStylePrompt,
                 globalExtra, overallTopic, editInstructions, progress, allByIndex);
     }
 
@@ -491,6 +526,7 @@ public class PhongcachService {
             List<StyleSceneSegmentDto> targets,
             String templateId,
             String templateName,
+            List<String> techniques,
             String combinedStylePrompt,
             String globalExtra,
             String overallTopic,
@@ -512,7 +548,7 @@ public class PhongcachService {
                 String segExtra = combinedStylePrompt != null && !combinedStylePrompt.isBlank()
                         ? combinedStylePrompt
                         : globalExtra;
-                String sysPrompt = buildSceneWriterSystemPrompt(segDur, segExtra);
+                String sysPrompt = buildSceneWriterSystemPrompt(segDur, segExtra, techniques);
 
                 StringBuilder up = new StringBuilder();
                 up.append("Style #").append(templateId).append(": ").append(templateName).append("\n");
@@ -522,7 +558,7 @@ public class PhongcachService {
                         .append(" (Local animation time t spans 0s to ").append(segDur).append("s).\n");
                 up.append("Visual & Effects Direction for THIS range:\n").append(seg.getVisualPrompt()).append("\n\n");
                 if (seg.getVoiceoverText() != null && !seg.getVoiceoverText().isBlank()) {
-                    up.append("Vietnamese Voiceover / On-Screen Timed Typography (must appear clearly legible during this segment):\n\"")
+                    up.append("Narrative Voiceover context for pacing & mood (DO NOT draw bottom-third caption/subtitle bars inside the HTML DOM — Studio composites synchronized Voiceover subtitles separately over the video; focus strictly on visual artwork, shaders, watch/data cards, and focal titles described in Visual Direction):\n\"")
                             .append(seg.getVoiceoverText()).append("\"\n\n");
                 }
                 if (prevSeg != null) {
@@ -554,6 +590,8 @@ public class PhongcachService {
                         .visualPrompt(seg.getVisualPrompt())
                         .voiceoverText(seg.getVoiceoverText())
                         .voiceAudioUrl(seg.getVoiceAudioUrl())
+                        .voiceDurationSec(seg.getVoiceDurationSec())
+                        .srtContent(seg.getSrtContent())
                         .htmlCode(html)
                         .updatedAt(LocalDateTime.now())
                         .build();
@@ -678,6 +716,8 @@ public class PhongcachService {
                 .voiceEnabled(Boolean.TRUE.equals(s.getVoiceEnabled()))
                 .voiceConfig(readVoiceConfigJson(s.getVoiceConfigJson()))
                 .voiceAudioUrl(s.getVoiceAudioUrl())
+                .subtitleEnabled(!Boolean.FALSE.equals(s.getSubtitleEnabled()))
+                .subtitleConfig(readSubtitleConfigJson(s.getSubtitleConfigJson()))
                 .htmlCode(s.getHtmlCode())
                 .segments(segments)
                 .editCount(s.getEditCount() != null ? s.getEditCount() : 0)
@@ -784,6 +824,8 @@ public class PhongcachService {
                     .visualPrompt(vp)
                     .voiceoverText(vo)
                     .voiceAudioUrl(trimToNull(s.getVoiceAudioUrl()))
+                    .voiceDurationSec(s.getVoiceDurationSec())
+                    .srtContent(trimToNull(s.getSrtContent()))
                     .build());
             cursor = end;
         }
@@ -806,6 +848,54 @@ public class PhongcachService {
     }
 
     private static String writeVoiceConfigJson(StyleSceneDto.PhongcachVoiceConfigDto cfg) {
+        if (cfg == null) return null;
+        try {
+            return MAPPER.writeValueAsString(cfg);
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private static boolean resolveSubtitleEnabled(
+            Boolean explicitEnabled,
+            StyleSceneDto.PhongcachSubtitleConfigDto cfg
+    ) {
+        if (explicitEnabled != null) return explicitEnabled;
+        if (cfg != null && cfg.getEnabled() != null) return cfg.getEnabled();
+        return true;
+    }
+
+    private static StyleSceneDto.PhongcachSubtitleConfigDto normalizeSubtitleConfig(
+            boolean enabled,
+            StyleSceneDto.PhongcachSubtitleConfigDto cfg
+    ) {
+        String mode = cfg != null && cfg.getMode() != null ? cfg.getMode().trim().toLowerCase(Locale.ROOT) : "karaoke";
+        if (!"sentence".equals(mode) && !"none".equals(mode)) {
+            mode = "karaoke";
+        }
+        String pos = cfg != null && cfg.getPosition() != null ? cfg.getPosition().trim().toLowerCase(Locale.ROOT) : "bottom";
+        if (!"top".equals(pos) && !"middle".equals(pos)) {
+            pos = "bottom";
+        }
+        int fs = cfg != null && cfg.getFontSize() != null ? Math.max(36, Math.min(76, cfg.getFontSize())) : 54;
+        return StyleSceneDto.PhongcachSubtitleConfigDto.builder()
+                .enabled(enabled && !"none".equals(mode))
+                .mode("none".equals(mode) && enabled ? "karaoke" : mode)
+                .position(pos)
+                .fontSize(fs)
+                .build();
+    }
+
+    private static StyleSceneDto.PhongcachSubtitleConfigDto readSubtitleConfigJson(String json) {
+        if (json == null || json.isBlank()) return null;
+        try {
+            return MAPPER.readValue(json, StyleSceneDto.PhongcachSubtitleConfigDto.class);
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private static String writeSubtitleConfigJson(StyleSceneDto.PhongcachSubtitleConfigDto cfg) {
         if (cfg == null) return null;
         try {
             return MAPPER.writeValueAsString(cfg);
@@ -854,6 +944,10 @@ public class PhongcachService {
     }
 
     public static String buildSceneWriterSystemPrompt(int duration, String extraDirective) {
+        return buildSceneWriterSystemPrompt(duration, extraDirective, null);
+    }
+
+    public static String buildSceneWriterSystemPrompt(int duration, String extraDirective, List<String> techniques) {
         String base = """
                 You are an expert Creative Technologist & Motion Graphics Director crafting deterministic 1080x1920 vertical HTML5 video scenes.
                 Return ONLY a complete self-contained HTML5 document (`<!DOCTYPE html>...</html>`, NO markdown fences, NO explanations).
@@ -864,18 +958,41 @@ public class PhongcachService {
                    - `<link rel="stylesheet" href="/scene-runtime/fonts.css" />`
                    - `<script src="/scene-runtime/scene.js"></script>`
                    - `<script src="/scene-runtime/vendor/gsap.min.js"></script>`
+                   - Optional Three.js ES module (whenever using 3D / ShaderMaterial): inside `<script type="module">`, import directly using:
+                     `import * as THREE from '/scene-runtime/vendor/three.module.js';`
+                     (Self-hosted companion `/scene-runtime/vendor/three.core.js` resolves automatically; NEVER use bare `from 'three'` or CDN URLs.)
                 3. Every frame is controlled strictly by time `t` (in seconds, `0 <= t <= %d`) inside:
                    `window.VideoScene.define({ duration: %d, fps: 30, render: function(t) { ... } });`
+                   NEVER run background `requestAnimationFrame` loops; all animation & WebGL/Three.js `renderer.render(scene, camera)` calls must execute strictly inside `render(t)`.
                 4. STRICT SANDBOX BAN:
                    - NEVER use external URLs (`http://` or `https://`), `<video>`, `<audio>`, `fetch`, `XMLHttpRequest`, `localStorage`, `cookie`, `Math.random()`, `Date.now()`, `performance.now()`.
                    - Use `var rand = window.VideoScene.rng(12345);` for deterministic particle/noise layouts!
                    - Use `window.VideoScene.clamp`, `lerp`, `smoothstep`, `easeOutCubic`, `easeInOutCubic` for silky choreographed motion driven purely by `t` (or a paused `gsap.timeline({ paused: true })` scrubbed via `tl.time(t)`!).
-                5. Render rich layered visuals (Canvas2D particles/shaders, SVG geometric illustrations, bold kinetic typography in Vietnamese with crisp diacritics using `Be Vietnam Pro` / `Oswald` / `Montserrat` / `Playfair Display` stacks) faithfully capturing the selected visual style AND turning every sentence/number/subtitle in the user's Vietnamese content into engaging beats across 0s -> %ds!
+                5. Render rich layered visuals (WebGL/GLSL shaders, Three.js 3D scenes, Canvas2D particles/lighting, SVG vectors, bold kinetic typography in Vietnamese with crisp diacritics using `Be Vietnam Pro` / `Oswald` / `Montserrat` / `Playfair Display` stacks) faithfully capturing the selected visual style AND turning every key beat and visual callout across 0s -> %ds cleanly (avoid full-sentence lower-third subtitle strips inside the HTML canvas, as Studio renders toggleable subtitles separately over the video)!
                 """.formatted(duration, duration, duration, duration, duration);
-        if (extraDirective != null && !extraDirective.isBlank()) {
-            return base + "\nADDITIONAL CREATIVE & STYLE DIRECTIVES:\n" + extraDirective.trim();
+        StringBuilder sb = new StringBuilder(base);
+        if (techniques != null && !techniques.isEmpty()) {
+            sb.append("\nRENDERING STACK CONTRACT FOR THIS STYLE (").append(String.join(", ", techniques)).append("):\n");
+            if (techniques.contains("three")) {
+                sb.append("- `three`: Load `/scene-runtime/vendor/three.module.js` via `<script type=\"module\">`, instantiate `new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true })` with `renderer.setPixelRatio(1); renderer.setSize(1080, 1920, false);`, update uniforms/transforms from `t`, and invoke `renderer.render(scene, camera)` inside `VideoScene.define({ render(t) })`.\n");
+            }
+            if (techniques.contains("webgl-shader")) {
+                sb.append("- `webgl-shader`: Author rich procedural GLSL vertex/fragment shaders (noise, lensing, distortion, volumetric glow, caustics) via WebGL/WebGL2 or `THREE.ShaderMaterial` driven by uniform `u_time = t` on a full-bleed `1080x1920` `<canvas>`, plus a CSS fallback background under the canvas.\n");
+            }
+            if (techniques.contains("canvas2d")) {
+                sb.append("- `canvas2d`: Draw layered 1080x1920 procedural 2D graphics (glow paths, particle systems seeded via `VideoScene.rng`, crisp data charts, strokes) synced directly to `t`.\n");
+            }
+            if (techniques.contains("svg")) {
+                sb.append("- `svg`: Craft clean vector geometry/diagrams with `<svg>` (stroke-dasharray/stroke-dashoffset, transforms, masks) animated via `t`.\n");
+            }
+            if (techniques.contains("dom")) {
+                sb.append("- `dom`: Layer HUD watch cards, badges, and kinetic typography above `<canvas>` with explicit positioning and `z-index` so text remains sharp over the shader.\n");
+            }
         }
-        return base;
+        if (extraDirective != null && !extraDirective.isBlank()) {
+            sb.append("\nADDITIONAL CREATIVE & STYLE DIRECTIVES:\n").append(extraDirective.trim());
+        }
+        return sb.toString();
     }
 
     private static String buildSceneWriterUserPrompt(

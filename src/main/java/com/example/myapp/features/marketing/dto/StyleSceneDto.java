@@ -23,6 +23,8 @@ public class StyleSceneDto {
     private Boolean voiceEnabled;
     private PhongcachVoiceConfigDto voiceConfig;
     private String voiceAudioUrl;
+    private Boolean subtitleEnabled;
+    private PhongcachSubtitleConfigDto subtitleConfig;
     private String htmlCode;
     private List<StyleSceneSegmentDto> segments;
     private Integer editCount;
@@ -52,6 +54,17 @@ public class StyleSceneDto {
     @NoArgsConstructor
     @AllArgsConstructor
     @Builder
+    public static class PhongcachSubtitleConfigDto {
+        private Boolean enabled;
+        private String mode;
+        private String position;
+        private Integer fontSize;
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
     public static class StyleSceneSegmentDto {
         private String segmentId;
         private Integer index;
@@ -61,6 +74,8 @@ public class StyleSceneDto {
         private String visualPrompt;
         private String voiceoverText;
         private String voiceAudioUrl;
+        private Double voiceDurationSec;
+        private String srtContent;
         private String htmlCode;
         private LocalDateTime updatedAt;
     }

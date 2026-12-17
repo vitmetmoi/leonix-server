@@ -719,6 +719,87 @@ class PhongcachAndRunServiceTest {
         assertFalse(outJson.contains("/media/vo1-old.wav"));
     }
 
+    @Test
+    void phongcachController_updateSubtitlePersistsNormalizedSubtitleConfig() {
+        MarketingConfigService cfgService = mock(MarketingConfigService.class);
+        WorkspaceRunService runService = mock(WorkspaceRunService.class);
+        MarketingLlmHelper llmHelper = mock(MarketingLlmHelper.class);
+        StyleSceneValidator validator = new StyleSceneValidator();
+        StyleSceneRepository sceneRepo = mock(StyleSceneRepository.class);
+        UserRepository userRepo = mock(UserRepository.class);
+        StyleTemplateRepository styleRepo = mock(StyleTemplateRepository.class);
+
+        User user = User.builder().id(77L).email("sub@example.com").build();
+        AuthService authService = mock(AuthService.class);
+        when(authService.getCurrentUser()).thenReturn(user);
+
+        StyleScene scene = StyleScene.builder()
+                .id(31L)
+                .sceneUuid("scn_sub_1")
+                .user(user)
+                .templateId("001")
+                .templateName("Hố đen")
+                .title("Sub Test")
+                .contentText("Test")
+                .durationSeconds(10)
+                .subtitleEnabled(true)
+                .htmlCode("<!DOCTYPE html><html></html>")
+                .build();
+        when(sceneRepo.findBySceneUuidAndUserId("scn_sub_1", 77L)).thenReturn(Optional.of(scene));
+        when(sceneRepo.save(any(StyleScene.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        StyleScenePersistenceHelper helper = new StyleScenePersistenceHelper(sceneRepo, userRepo);
+        PhongcachService svc = new PhongcachService(
+                cfgService, runService, llmHelper, validator, sceneRepo, helper, styleRepo);
+        PhongcachController controller = new PhongcachController(authService, svc);
+
+        var resp = controller.updateSubtitle(
+                "scn_sub_1",
+                UpdateStyleSceneSubtitleRequest.builder()
+                        .subtitleEnabled(false)
+                        .subtitleConfig(StyleSceneDto.PhongcachSubtitleConfigDto.builder()
+                                .enabled(false)
+                                .mode("sentence")
+                                .position("middle")
+                                .fontSize(60)
+                                .build())
+                        .build()
+        );
+
+        assertEquals(HttpStatus.OK, resp.getStatusCode());
+        StyleSceneDto dto = resp.getBody().getData();
+        assertNotNull(dto);
+        assertFalse(Boolean.TRUE.equals(dto.getSubtitleEnabled()));
+        assertNotNull(dto.getSubtitleConfig());
+        assertEquals("sentence", dto.getSubtitleConfig().getMode());
+        assertEquals("middle", dto.getSubtitleConfig().getPosition());
+        assertEquals(60, dto.getSubtitleConfig().getFontSize());
+    }
+
+    @Test
+    void sceneWriterPromptAndValidator_supportThreeAndWebglShaderSelfHostedRuntime() {
+        String prompt = PhongcachService.buildSceneWriterSystemPrompt(
+                10, "Keep contrast high", List.of("webgl-shader", "three", "dom"));
+        assertTrue(prompt.contains("/scene-runtime/vendor/three.module.js"));
+        assertTrue(prompt.contains("THREE.WebGLRenderer"));
+        assertTrue(prompt.contains("webgl-shader"));
+
+        StyleSceneValidator validator = new StyleSceneValidator();
+        String rawHtml = "```html\n<!DOCTYPE html><html><head><link rel=\"stylesheet\" href=\"/scene-runtime/fonts.css\" />"
+                + "<script src=\"/scene-runtime/scene.js\"></script>"
+                + "<script src=\"./vendor/gsap.min.js\"></script></head>"
+                + "<body><div id=\"root\" data-duration=\"10\" data-width=\"1080\" data-height=\"1920\">"
+                + "<canvas id=\"c\"></canvas></div>"
+                + "<script type=\"module\">import * as THREE from 'three'; window.VideoScene.define({ duration: 10, fps: 30, render(t) {} });</script>"
+                + "</body></html>\n```";
+
+        String normalized = validator.stripCodeFencesAndEnsureRuntime(rawHtml, 10);
+        assertTrue(normalized.contains("/scene-runtime/vendor/three.module.js"));
+        assertTrue(normalized.contains("/scene-runtime/vendor/gsap.min.js"));
+        var res = validator.validate(normalized);
+        assertTrue(res.valid(), () -> "Expected valid HTML, got: " + res.violations());
+    }
+
     private static String escapeJson(String raw) {
         return "\"" + raw.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
     }

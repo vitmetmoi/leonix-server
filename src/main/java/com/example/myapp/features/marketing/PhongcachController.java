@@ -105,4 +105,13 @@ public class PhongcachController {
         String clipUrl = body != null ? body.get("exportedClipUrl") : null;
         return ResponseEntity.ok(ApiResponse.success(phongcachService.attachClipUrl(user, sceneUuid, clipUrl)));
     }
+
+    @PatchMapping("/scenes/{sceneUuid}/subtitle")
+    public ResponseEntity<ApiResponse<StyleSceneDto>> updateSubtitle(
+            @PathVariable String sceneUuid,
+            @RequestBody(required = false) UpdateStyleSceneSubtitleRequest request
+    ) {
+        User user = authService.getCurrentUser();
+        return ResponseEntity.ok(ApiResponse.success(phongcachService.updateSceneSubtitle(user, sceneUuid, request)));
+    }
 }

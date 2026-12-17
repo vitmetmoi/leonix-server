@@ -114,10 +114,19 @@ public class StyleSceneValidator {
 
         // Normalize vendor paths to self-hosted /scene-runtime/ paths
         clean = clean.replace("./lib/runtime/scene.js", "/scene-runtime/scene.js")
+                .replace("lib/runtime/scene.js", "/scene-runtime/scene.js")
                 .replace("./lib/vendor/gsap.min.js", "/scene-runtime/vendor/gsap.min.js")
+                .replace("./vendor/gsap.min.js", "/scene-runtime/vendor/gsap.min.js")
+                .replace("lib/vendor/gsap.min.js", "/scene-runtime/vendor/gsap.min.js")
                 .replace("./lib/vendor/three.module.js", "/scene-runtime/vendor/three.module.js")
+                .replace("./vendor/three.module.js", "/scene-runtime/vendor/three.module.js")
+                .replace("lib/vendor/three.module.js", "/scene-runtime/vendor/three.module.js")
+                .replace("./three.module.js", "/scene-runtime/vendor/three.module.js")
                 .replace("./lib/vendor/three.core.js", "/scene-runtime/vendor/three.core.js")
-                .replace("./lib/fonts/fonts.css", "/scene-runtime/fonts.css");
+                .replace("./vendor/three.core.js", "/scene-runtime/vendor/three.core.js")
+                .replace("./lib/fonts/fonts.css", "/scene-runtime/fonts.css")
+                .replaceAll("from 'three'", "from '/scene-runtime/vendor/three.module.js'")
+                .replaceAll("from \"three\"", "from '/scene-runtime/vendor/three.module.js'");
 
         // Ensure #root data attributes if omitted slightly
         if (!clean.contains("/scene-runtime/scene.js") && clean.contains("</head>")) {

@@ -64,6 +64,13 @@ public class StyleScene {
     @Column(name = "voice_audio_url", length = 500)
     private String voiceAudioUrl;
 
+    @Builder.Default
+    @Column(name = "subtitle_enabled", nullable = false)
+    private Boolean subtitleEnabled = true;
+
+    @Column(name = "subtitle_config_json", columnDefinition = "TEXT")
+    private String subtitleConfigJson;
+
     @Column(name = "html_code", nullable = false, columnDefinition = "TEXT")
     private String htmlCode;
 
