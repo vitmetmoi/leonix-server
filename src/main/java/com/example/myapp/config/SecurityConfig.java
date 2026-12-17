@@ -72,6 +72,7 @@ public class SecurityConfig {
                     "/studio/workflow/config",
                     "/studio/ai-editor/config",
                     "/studio/marketing/config",
+                    "/studio/phongcach/styles",
                     "/v1/models",
                     "/v1/models/**",
                     "/v1/pricing",

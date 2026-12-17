@@ -8,6 +8,8 @@ import com.example.myapp.features.requestaudit.RequestAuditService;
 import com.example.myapp.features.wallet.Wallet;
 import com.example.myapp.features.wallet.WalletService;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -36,7 +38,9 @@ import java.util.concurrent.Future;
 @Slf4j
 public class WorkspaceRunService {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = new ObjectMapper()
+            .registerModule(new JavaTimeModule())
+            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     private static final List<String> ACTIVE_STATUSES = List.of("RUNNING", "QUEUED");
     private static final long STALE_RUN_TIMEOUT_MINUTES = 30L;
 
@@ -218,6 +222,36 @@ public class WorkspaceRunService {
                 .toList();
     }
 
+    public List<WorkspaceRunDto> listQueueByKinds(User user, Collection<String> kinds, int limit) {
+        int safeLimit = Math.max(1, Math.min(50, limit));
+        List<WorkspaceRun> rows = runRepository.findByUserIdAndKindInOrderByCreatedAtDesc(
+                user.getId(), kinds, PageRequest.of(0, safeLimit));
+        boolean refreshed = false;
+        for (WorkspaceRun r : rows) {
+            if (isActiveStatus(r.getStatus()) && isStale(r)) {
+                Future<?> fut = activeFutures.remove(r.getRunUuid());
+                if (fut != null) {
+                    fut.cancel(true);
+                }
+                failAndRefundIfActive(
+                        r.getRunUuid(),
+                        "Quá thời gian xử lý (" + STALE_RUN_TIMEOUT_MINUTES + " phút) — đã tự động hủy và hoàn tiền.",
+                        "FAILED",
+                        "failed"
+                );
+                refreshed = true;
+            }
+        }
+        if (refreshed) {
+            rows = runRepository.findByUserIdAndKindInOrderByCreatedAtDesc(
+                    user.getId(), kinds, PageRequest.of(0, safeLimit));
+        }
+        Wallet wallet = walletService.getOrCreateWallet(user);
+        return rows.stream()
+                .map(run -> toDto(run, wallet.getAvailable()))
+                .toList();
+    }
+
     public Page<WorkspaceRun> searchAdminRuns(
             String query,
             String kind,
@@ -265,7 +299,7 @@ public class WorkspaceRunService {
                 .build();
     }
 
-    private void executeBackgroundRun(String runUuid, Long userId, BigDecimal cost, RunTask task) {
+    void executeBackgroundRun(String runUuid, Long userId, BigDecimal cost, RunTask task) {
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
         RunProgressUpdater updater = (stage, partialStream) -> tx.executeWithoutResult(s ->
                 runRepository.findByRunUuidAndUserId(runUuid, userId).ifPresent(r -> {
@@ -284,7 +318,7 @@ public class WorkspaceRunService {
 
         try {
             Object resultObj = task.execute(updater);
-            String resultJson = toJson(resultObj);
+            String resultJson = toJsonStrict(resultObj);
 
             tx.executeWithoutResult(s -> {
                 User owner = userRepository.findById(userId).orElse(null);
@@ -361,7 +395,18 @@ public class WorkspaceRunService {
         try {
             return MAPPER.writeValueAsString(obj);
         } catch (Exception ex) {
+            log.warn("Failed serializing run payload {}: {}", obj.getClass().getSimpleName(), ex.getMessage());
             return null;
+        }
+    }
+
+    private static String toJsonStrict(Object obj) {
+        if (obj == null) return null;
+        if (obj instanceof String s) return s;
+        try {
+            return MAPPER.writeValueAsString(obj);
+        } catch (Exception ex) {
+            throw new IllegalStateException("Không thể tuần tự hóa kết quả tác vụ (" + obj.getClass().getSimpleName() + "): " + ex.getMessage(), ex);
         }
     }
 

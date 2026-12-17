@@ -38,6 +38,7 @@ public class MarketingConfigService {
                 .bannerBriefCost(cfg.getBannerBriefCost())
                 .threadCaptionCost(cfg.getThreadCaptionCost())
                 .phongcachSceneCost(cfg.getPhongcachSceneCost())
+                .phongcachScriptCost(cfg.getPhongcachScriptCost() != null ? cfg.getPhongcachScriptCost() : BigDecimal.ZERO)
                 .voiceEmotionCost(cfg.getVoiceEmotionCost())
                 .bannerRecommendedModelId(cfg.getBannerRecommendedModelId())
                 .pexelsConfigured(!resolvePexelsApiKey().isBlank())
@@ -73,10 +74,27 @@ public class MarketingConfigService {
             String systemPromptExtra,
             Boolean isActive
     ) {
+        return updatePhongcachConfig(modelId, sceneCost, null, temperature, maxTokens, timeoutMs, systemPromptExtra, isActive);
+    }
+
+    @Transactional
+    public MarketingFeatureConfig updatePhongcachConfig(
+            String modelId,
+            BigDecimal sceneCost,
+            BigDecimal scriptCost,
+            Double temperature,
+            Integer maxTokens,
+            Integer timeoutMs,
+            String systemPromptExtra,
+            Boolean isActive
+    ) {
         MarketingFeatureConfig cfg = getOrCreateConfig();
         cfg.setPhongcachModelId(trimOrNull(modelId));
         if (sceneCost != null) {
             cfg.setPhongcachSceneCost(clampNonNegative(sceneCost));
+        }
+        if (scriptCost != null) {
+            cfg.setPhongcachScriptCost(clampNonNegative(scriptCost));
         }
         if (temperature != null) {
             cfg.setPhongcachTemperature(clampTemp(temperature));

@@ -3,6 +3,7 @@ package com.example.myapp.features.marketing;
 import com.example.myapp.features.auth.AuthService;
 import com.example.myapp.features.auth.User;
 import com.example.myapp.features.marketing.dto.CreateStyleSceneRequest;
+import com.example.myapp.features.marketing.dto.PhongcachActionDtos.*;
 import com.example.myapp.features.marketing.dto.StyleSceneDto;
 import com.example.myapp.features.marketing.dto.WorkspaceRunDto;
 import com.example.myapp.shared.dto.ApiResponse;
@@ -37,10 +38,32 @@ public class PhongcachController {
         return ResponseEntity.ok(ApiResponse.success(phongcachService.getQueue(user, limit)));
     }
 
+    @GetMapping({"/runs/queue", "/queue/live"})
+    public ResponseEntity<ApiResponse<PhongcachQueueStateDto>> getLiveQueue(
+            @RequestParam(defaultValue = "20") int limit
+    ) {
+        User user = authService.getCurrentUser();
+        return ResponseEntity.ok(ApiResponse.success(phongcachService.getLiveQueue(user, limit)));
+    }
+
     @GetMapping("/scenes/{sceneUuid}")
     public ResponseEntity<ApiResponse<StyleSceneDto>> getScene(@PathVariable String sceneUuid) {
         User user = authService.getCurrentUser();
         return ResponseEntity.ok(ApiResponse.success(phongcachService.getScene(user, sceneUuid)));
+    }
+
+    @GetMapping("/styles")
+    public ResponseEntity<ApiResponse<List<StyleTemplateDto>>> listStyles() {
+        return ResponseEntity.ok(ApiResponse.success(phongcachService.listPublicStyles()));
+    }
+
+    @PostMapping("/script-plan")
+    public ResponseEntity<ApiResponse<WorkspaceRunDto>> planScript(
+            @Valid @RequestBody ScriptPlanRequest request
+    ) {
+        User user = authService.getCurrentUser();
+        WorkspaceRunDto run = phongcachService.planScriptRun(user, request);
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(ApiResponse.success(run));
     }
 
     @PostMapping("/scenes")
@@ -49,6 +72,16 @@ public class PhongcachController {
     ) {
         User user = authService.getCurrentUser();
         WorkspaceRunDto run = phongcachService.createSceneRun(user, request);
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(ApiResponse.success(run));
+    }
+
+    @PostMapping("/scenes/{sceneUuid}/edit-segments")
+    public ResponseEntity<ApiResponse<WorkspaceRunDto>> editSegments(
+            @PathVariable String sceneUuid,
+            @Valid @RequestBody EditStyleSceneSegmentsRequest request
+    ) {
+        User user = authService.getCurrentUser();
+        WorkspaceRunDto run = phongcachService.editSceneSegmentsRun(user, sceneUuid, request);
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(ApiResponse.success(run));
     }
 

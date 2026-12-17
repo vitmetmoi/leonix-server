@@ -12,6 +12,7 @@ public class MarketingConfigDto {
     private BigDecimal bannerBriefCost;
     private BigDecimal threadCaptionCost;
     private BigDecimal phongcachSceneCost;
+    private BigDecimal phongcachScriptCost;
     private BigDecimal voiceEmotionCost;
     private String bannerRecommendedModelId;
     private boolean pexelsConfigured;

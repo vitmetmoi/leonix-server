@@ -16,6 +16,7 @@ public interface WorkspaceRunRepository extends JpaRepository<WorkspaceRun, Long
     Optional<WorkspaceRun> findByRunUuid(String runUuid);
     Optional<WorkspaceRun> findByRunUuidAndUserId(String runUuid, Long userId);
     List<WorkspaceRun> findByUserIdOrderByCreatedAtDesc(Long userId, Pageable pageable);
+    List<WorkspaceRun> findByUserIdAndKindInOrderByCreatedAtDesc(Long userId, Collection<String> kinds, Pageable pageable);
     List<WorkspaceRun> findByStatusIn(Collection<String> statuses);
     List<WorkspaceRun> findByStatusInAndUpdatedAtBefore(Collection<String> statuses, LocalDateTime cutoff);
 

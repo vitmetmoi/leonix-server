@@ -1,0 +1,2480 @@
+[
+  {
+    "styleCode": "001",
+    "name": "Hố đen giả định",
+    "nameEn": "Hypothetical Black Hole",
+    "blurb": "Shader vũ trụ cho câu hỏi \"nếu như\". Một con số đổi dần trên thẻ đồng hồ.",
+    "blurbEn": "Cosmic shader for \"what if\" questions with an evolving counter on a watch card.",
+    "category": "faceless",
+    "genre": "giải thích / khoa học",
+    "genreEn": "explainer / science",
+    "techniques": [
+      "webgl-shader",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/001.webp",
+    "systemPrompt": "Visual Style #001: Hố đen giả định (Hypothetical Black Hole).\nGenre: giải thích / khoa học.\nRecommended rendering stack: webgl-shader, dom.\nCore visual direction: Shader vũ trụ cho câu hỏi \"nếu như\". Một con số đổi dần trên thẻ đồng hồ. (Cosmic shader for \"what if\" questions with an evolving counter on a watch card.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 1
+  },
+  {
+    "styleCode": "002",
+    "name": "Tia nắng dưới đại dương",
+    "nameEn": "Ocean Sunbeams",
+    "blurb": "Nước xanh ngọc, tia nắng xuyên xuống, sinh vật lớn bơi chậm phát vòng sóng âm mảnh.",
+    "blurbEn": "Turquoise water with piercing sunbeams and a slow whale emitting delicate sonar rings.",
+    "category": "faceless",
+    "genre": "thư giãn / thiên nhiên",
+    "genreEn": "relax / nature",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/002.webp",
+    "systemPrompt": "Visual Style #002: Tia nắng dưới đại dương (Ocean Sunbeams).\nGenre: thư giãn / thiên nhiên.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Nước xanh ngọc, tia nắng xuyên xuống, sinh vật lớn bơi chậm phát vòng sóng âm mảnh. (Turquoise water with piercing sunbeams and a slow whale emitting delicate sonar rings.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 2
+  },
+  {
+    "styleCode": "003",
+    "name": "Hoạt hình phẳng viền đậm, giờ trôi",
+    "nameEn": "Bold-Outline Flat Time-Lapse",
+    "blurb": "Hoạt hình vector viền đậm: một phòng, đồng hồ nhảy giờ, ánh sáng trôi từ đêm sang sáng.",
+    "blurbEn": "Thick-stroke vector room where clocks spin forward and daylight shifts from night to morning.",
+    "category": "faceless",
+    "genre": "thói quen / thời gian",
+    "genreEn": "habits / time",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/003.webp",
+    "systemPrompt": "Visual Style #003: Hoạt hình phẳng viền đậm, giờ trôi (Bold-Outline Flat Time-Lapse).\nGenre: thói quen / thời gian.\nRecommended rendering stack: svg, dom.\nCore visual direction: Hoạt hình vector viền đậm: một phòng, đồng hồ nhảy giờ, ánh sáng trôi từ đêm sang sáng. (Thick-stroke vector room where clocks spin forward and daylight shifts from night to morning.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 3
+  },
+  {
+    "styleCode": "004",
+    "name": "Hồ sơ bí ẩn đêm bão",
+    "nameEn": "Stormy Night Mystery Dossier",
+    "blurb": "Đêm bão mưa xiên, vật thể bóng tối giữa sóng, chữ máy gõ, vòng khoanh manh mối, dấu đỏ.",
+    "blurbEn": "Slanted rain over dark waves, typewriter text, circled clues, and a red case stamp.",
+    "category": "faceless",
+    "genre": "trinh thám / phân tích",
+    "genreEn": "detective / analysis",
+    "techniques": [
+      "canvas2d",
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/004.webp",
+    "systemPrompt": "Visual Style #004: Hồ sơ bí ẩn đêm bão (Stormy Night Mystery Dossier).\nGenre: trinh thám / phân tích.\nRecommended rendering stack: canvas2d, svg, dom.\nCore visual direction: Đêm bão mưa xiên, vật thể bóng tối giữa sóng, chữ máy gõ, vòng khoanh manh mối, dấu đỏ. (Slanted rain over dark waves, typewriter text, circled clues, and a red case stamp.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 4
+  },
+  {
+    "styleCode": "005",
+    "name": "Zoom thang đo vũ trụ",
+    "nameEn": "Cosmic Scale Zoom-Out",
+    "blurb": "Camera lùi liên tục, từ ngọn đồi ra tới thiên hà.",
+    "blurbEn": "Continuous pull-back camera zooming from a quiet hillside out to galaxies.",
+    "category": "faceless",
+    "genre": "giáo dục / khoa học",
+    "genreEn": "education / science",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/005.webp",
+    "systemPrompt": "Visual Style #005: Zoom thang đo vũ trụ (Cosmic Scale Zoom-Out).\nGenre: giáo dục / khoa học.\nRecommended rendering stack: three, dom.\nCore visual direction: Camera lùi liên tục, từ ngọn đồi ra tới thiên hà. (Continuous pull-back camera zooming from a quiet hillside out to galaxies.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 5
+  },
+  {
+    "styleCode": "006",
+    "name": "Bản đồ giấy da, chibi đối đầu",
+    "nameEn": "Parchment Map Chibi Battle",
+    "blurb": "Bản đồ cổ giấy da, dấu sáp đỏ đóng xuống, hai nhân vật chibi đồ chơi và đường hành quân.",
+    "blurbEn": "Antique parchment map, red wax seal drop, chibi figurines, and animated march routes.",
+    "category": "faceless",
+    "genre": "lịch sử / chiến lược",
+    "genreEn": "history / strategy",
+    "techniques": [
+      "svg",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/006.webp",
+    "systemPrompt": "Visual Style #006: Bản đồ giấy da, chibi đối đầu (Parchment Map Chibi Battle).\nGenre: lịch sử / chiến lược.\nRecommended rendering stack: svg, canvas2d, dom.\nCore visual direction: Bản đồ cổ giấy da, dấu sáp đỏ đóng xuống, hai nhân vật chibi đồ chơi và đường hành quân. (Antique parchment map, red wax seal drop, chibi figurines, and animated march routes.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 6
+  },
+  {
+    "styleCode": "007",
+    "name": "Truyện tin nhắn",
+    "nameEn": "Chat Thread Story",
+    "blurb": "Kể chuyện gia đình qua màn hình chat, từng tin hiện ra.",
+    "blurbEn": "Family or dramatic storytelling told via crisp mobile chat bubbles popping in sequentially.",
+    "category": "faceless",
+    "genre": "đời sống / đối thoại",
+    "genreEn": "lifestyle / dialogue",
+    "techniques": [
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/007.webp",
+    "systemPrompt": "Visual Style #007: Truyện tin nhắn (Chat Thread Story).\nGenre: đời sống / đối thoại.\nRecommended rendering stack: dom.\nCore visual direction: Kể chuyện gia đình qua màn hình chat, từng tin hiện ra. (Family or dramatic storytelling told via crisp mobile chat bubbles popping in sequentially.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 7
+  },
+  {
+    "styleCode": "008",
+    "name": "Kawaii pastel soi kính lúp",
+    "nameEn": "Pastel Kawaii Magnifier",
+    "blurb": "Minh hoạ kawaii pastel viền nâu dày, con vật giữa phòng, kính lúp soi bộ phận bên trong.",
+    "blurbEn": "Thick brown-outlined kawaii characters with a magnifying glass revealing inner mechanics.",
+    "category": "faceless",
+    "genre": "giải thích / dễ thương",
+    "genreEn": "explainer / cute",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/008.webp",
+    "systemPrompt": "Visual Style #008: Kawaii pastel soi kính lúp (Pastel Kawaii Magnifier).\nGenre: giải thích / dễ thương.\nRecommended rendering stack: svg, dom.\nCore visual direction: Minh hoạ kawaii pastel viền nâu dày, con vật giữa phòng, kính lúp soi bộ phận bên trong. (Thick brown-outlined kawaii characters with a magnifying glass revealing inner mechanics.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 8
+  },
+  {
+    "styleCode": "009",
+    "name": "Bảng terminal xanh lãi kép",
+    "nameEn": "Green Terminal Compound Chart",
+    "blurb": "Bảng điều khiển nền đen xanh lá: số lớn đếm lên, đường cong tự vẽ, thanh so sánh chốt kết.",
+    "blurbEn": "Dark-green terminal dashboard with ticking counters, self-drawing curves, and comparison bars.",
+    "category": "faceless",
+    "genre": "tài chính / số liệu",
+    "genreEn": "finance / metrics",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/009.webp",
+    "systemPrompt": "Visual Style #009: Bảng terminal xanh lãi kép (Green Terminal Compound Chart).\nGenre: tài chính / số liệu.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Bảng điều khiển nền đen xanh lá: số lớn đếm lên, đường cong tự vẽ, thanh so sánh chốt kết. (Dark-green terminal dashboard with ticking counters, self-drawing curves, and comparison bars.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 9
+  },
+  {
+    "styleCode": "010",
+    "name": "Platformer pixel 8-bit CRT",
+    "nameEn": "8-Bit CRT Pixel Platformer",
+    "blurb": "Cảnh platformer pixel hoàng hôn trong khung CRT, HUD xu điểm, tiêu đề rơi từng chữ.",
+    "blurbEn": "Sunset pixel platformer inside a retro CRT monitor with coin HUD and falling title letters.",
+    "category": "faceless",
+    "genre": "game / tài chính",
+    "genreEn": "gaming / finance",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/010.webp",
+    "systemPrompt": "Visual Style #010: Platformer pixel 8-bit CRT (8-Bit CRT Pixel Platformer).\nGenre: game / tài chính.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Cảnh platformer pixel hoàng hôn trong khung CRT, HUD xu điểm, tiêu đề rơi từng chữ. (Sunset pixel platformer inside a retro CRT monitor with coin HUD and falling title letters.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 10
+  },
+  {
+    "styleCode": "011",
+    "name": "Giấy cắt dán giải thích",
+    "nameEn": "Paper Cutout Explainer",
+    "blurb": "Giấy vở, băng keo, nhân vật cắt giấy giảng một ý tâm lý.",
+    "blurbEn": "Notebook paper, masking tape, and cutout characters explaining a quick psychology insight.",
+    "category": "faceless",
+    "genre": "tâm lý / mẹo vặt",
+    "genreEn": "psychology / tips",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/011.webp",
+    "systemPrompt": "Visual Style #011: Giấy cắt dán giải thích (Paper Cutout Explainer).\nGenre: tâm lý / mẹo vặt.\nRecommended rendering stack: svg, dom.\nCore visual direction: Giấy vở, băng keo, nhân vật cắt giấy giảng một ý tâm lý. (Notebook paper, masking tape, and cutout characters explaining a quick psychology insight.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 11
+  },
+  {
+    "styleCode": "012",
+    "name": "Thuỷ mặc trích dẫn",
+    "nameEn": "Ink Wash Quote",
+    "blurb": "Nét bút lông vẽ núi và lữ khách, minh hoạ một câu nói.",
+    "blurbEn": "Sumi-e brushwork painting mountains and a lone traveler to illustrate a timeless quote.",
+    "category": "faceless",
+    "genre": "triết lý / trích dẫn",
+    "genreEn": "philosophy / quotes",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/012.webp",
+    "systemPrompt": "Visual Style #012: Thuỷ mặc trích dẫn (Ink Wash Quote).\nGenre: triết lý / trích dẫn.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Nét bút lông vẽ núi và lữ khách, minh hoạ một câu nói. (Sumi-e brushwork painting mountains and a lone traveler to illustrate a timeless quote.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 12
+  },
+  {
+    "styleCode": "014",
+    "name": "Drone 3D phố đêm low-poly",
+    "nameEn": "3D Low-Poly Night Drone",
+    "blurb": "Camera bay qua thành phố 3D low-poly về đêm, hạ xuống ghim cam, tuyến đường cam tự vẽ.",
+    "blurbEn": "Drone flying across a 3D low-poly night city, dropping onto an orange pin and drawing routes.",
+    "category": "ads",
+    "genre": "bất động sản / địa điểm",
+    "genreEn": "real estate / location",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/014.webp",
+    "systemPrompt": "Visual Style #014: Drone 3D phố đêm low-poly (3D Low-Poly Night Drone).\nGenre: bất động sản / địa điểm.\nRecommended rendering stack: three, dom.\nCore visual direction: Camera bay qua thành phố 3D low-poly về đêm, hạ xuống ghim cam, tuyến đường cam tự vẽ. (Drone flying across a 3D low-poly night city, dropping onto an orange pin and drawing routes.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 13
+  },
+  {
+    "styleCode": "015",
+    "name": "Diorama 3D tua nhanh công trình",
+    "nameEn": "3D Isometric Site Time-Lapse",
+    "blurb": "Khối đất isometric trên biển mây, cần cẩu dựng nhà theo giai đoạn, trời trôi ngày sang đêm.",
+    "blurbEn": "Floating isometric island above clouds as cranes erect a building from dawn to nightfall.",
+    "category": "ads",
+    "genre": "xây dựng / kiến trúc",
+    "genreEn": "construction / architecture",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/015.webp",
+    "systemPrompt": "Visual Style #015: Diorama 3D tua nhanh công trình (3D Isometric Site Time-Lapse).\nGenre: xây dựng / kiến trúc.\nRecommended rendering stack: three, dom.\nCore visual direction: Khối đất isometric trên biển mây, cần cẩu dựng nhà theo giai đoạn, trời trôi ngày sang đêm. (Floating isometric island above clouds as cranes erect a building from dawn to nightfall.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 14
+  },
+  {
+    "styleCode": "016",
+    "name": "Đồ chơi 3D bóng đổi màu",
+    "nameEn": "Glossy 3D Color-Swap Toy",
+    "blurb": "Sản phẩm 3D bóng mềm rơi xuống bục tròn, đổi 3 màu kéo theo nền, giá mới đập xuống.",
+    "blurbEn": "Soft glossy 3D product drops onto a pedestal, cycles 3 colors & backgrounds, then slams a new price.",
+    "category": "ads",
+    "genre": "bán lẻ / chốt giá",
+    "genreEn": "retail / price drop",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/016.webp",
+    "systemPrompt": "Visual Style #016: Đồ chơi 3D bóng đổi màu (Glossy 3D Color-Swap Toy).\nGenre: bán lẻ / chốt giá.\nRecommended rendering stack: three, dom.\nCore visual direction: Sản phẩm 3D bóng mềm rơi xuống bục tròn, đổi 3 màu kéo theo nền, giá mới đập xuống. (Soft glossy 3D product drops onto a pedestal, cycles 3 colors & backgrounds, then slams a new price.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 15
+  },
+  {
+    "styleCode": "017",
+    "name": "Siêu anh hùng truyện tranh",
+    "nameEn": "Comic Book Superhero",
+    "blurb": "Quảng cáo dịch vụ kể như một trận đánh, chữ tượng thanh dồn dập.",
+    "blurbEn": "Service promo staged like a superhero showdown with punchy comic onomatopoeia.",
+    "category": "ads",
+    "genre": "dịch vụ / nổi bật",
+    "genreEn": "service / standout",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/017.webp",
+    "systemPrompt": "Visual Style #017: Siêu anh hùng truyện tranh (Comic Book Superhero).\nGenre: dịch vụ / nổi bật.\nRecommended rendering stack: svg, dom.\nCore visual direction: Quảng cáo dịch vụ kể như một trận đánh, chữ tượng thanh dồn dập. (Service promo staged like a superhero showdown with punchy comic onomatopoeia.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 16
+  },
+  {
+    "styleCode": "018",
+    "name": "Cẩm thạch lỏng hồng gân vàng",
+    "nameEn": "Liquid Rose-Gold Marble",
+    "blurb": "Nền cẩm thạch lỏng hồng-ngà gân vàng chảy cuộn, giọt nước gợn sóng, chữ serif mảnh.",
+    "blurbEn": "Swirling rose-ivory marble shader with gold veins, water ripples, and thin serif typography.",
+    "category": "ads",
+    "genre": "mỹ phẩm / sang trọng",
+    "genreEn": "cosmetics / luxury",
+    "techniques": [
+      "webgl-shader",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/018.webp",
+    "systemPrompt": "Visual Style #018: Cẩm thạch lỏng hồng gân vàng (Liquid Rose-Gold Marble).\nGenre: mỹ phẩm / sang trọng.\nRecommended rendering stack: webgl-shader, dom.\nCore visual direction: Nền cẩm thạch lỏng hồng-ngà gân vàng chảy cuộn, giọt nước gợn sóng, chữ serif mảnh. (Swirling rose-ivory marble shader with gold veins, water ripples, and thin serif typography.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 17
+  },
+  {
+    "styleCode": "019",
+    "name": "Neon phòng tập tường gạch",
+    "nameEn": "Brick Wall Gym Neon",
+    "blurb": "Biển neon trên tường gạch tối, người vẽ bằng nét neon tập lặp, bộ đếm LED nhảy số.",
+    "blurbEn": "Glowing neon signs on dark brick with an outlined athlete doing reps and an LED counter.",
+    "category": "ads",
+    "genre": "thể thao / fitness",
+    "genreEn": "sports / fitness",
+    "techniques": [
+      "canvas2d",
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/019.webp",
+    "systemPrompt": "Visual Style #019: Neon phòng tập tường gạch (Brick Wall Gym Neon).\nGenre: thể thao / fitness.\nRecommended rendering stack: canvas2d, svg, dom.\nCore visual direction: Biển neon trên tường gạch tối, người vẽ bằng nét neon tập lặp, bộ đếm LED nhảy số. (Glowing neon signs on dark brick with an outlined athlete doing reps and an LED counter.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 18
+  },
+  {
+    "styleCode": "020",
+    "name": "Bàn gỗ nhìn từ trên, vẽ bọt sữa",
+    "nameEn": "Top-Down Wooden Table Latte Art",
+    "blurb": "Góc nhìn thẳng xuống bàn gỗ: bọt sữa tự vẽ thành hình trong tách, món kèm trượt vào.",
+    "blurbEn": "Overhead wood table view where milk foam draws itself in a cup as pastries slide in.",
+    "category": "ads",
+    "genre": "F&B / cà phê",
+    "genreEn": "F&B / coffee",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/020.webp",
+    "systemPrompt": "Visual Style #020: Bàn gỗ nhìn từ trên, vẽ bọt sữa (Top-Down Wooden Table Latte Art).\nGenre: F&B / cà phê.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Góc nhìn thẳng xuống bàn gỗ: bọt sữa tự vẽ thành hình trong tách, món kèm trượt vào. (Overhead wood table view where milk foam draws itself in a cup as pastries slide in.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 19
+  },
+  {
+    "styleCode": "021",
+    "name": "Gieo hạt thành nhà",
+    "nameEn": "Seed Growing Into Home",
+    "blurb": "Minh hoạ phẳng ấm áp: hạt nảy mầm, cây lớn thành ngôi nhà.",
+    "blurbEn": "Warm flat illustration where a sprouting seed grows into a tree and a cozy house.",
+    "category": "ads",
+    "genre": "tài chính / tích luỹ",
+    "genreEn": "finance / savings",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/021.webp",
+    "systemPrompt": "Visual Style #021: Gieo hạt thành nhà (Seed Growing Into Home).\nGenre: tài chính / tích luỹ.\nRecommended rendering stack: svg, dom.\nCore visual direction: Minh hoạ phẳng ấm áp: hạt nảy mầm, cây lớn thành ngôi nhà. (Warm flat illustration where a sprouting seed grows into a tree and a cozy house.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 20
+  },
+  {
+    "styleCode": "022",
+    "name": "Băng VHS nửa đêm",
+    "nameEn": "Midnight VHS Tape",
+    "blurb": "Hình nhiễu, lệch kênh, phụ đề trắng. Kinh dị analog.",
+    "blurbEn": "Analog horror aesthetic with scanline static, chromatic shift, and crisp white subtitles.",
+    "category": "faceless",
+    "genre": "kinh dị / bí ẩn",
+    "genreEn": "horror / mystery",
+    "techniques": [
+      "webgl-shader",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/022.webp",
+    "systemPrompt": "Visual Style #022: Băng VHS nửa đêm (Midnight VHS Tape).\nGenre: kinh dị / bí ẩn.\nRecommended rendering stack: webgl-shader, canvas2d, dom.\nCore visual direction: Hình nhiễu, lệch kênh, phụ đề trắng. Kinh dị analog. (Analog horror aesthetic with scanline static, chromatic shift, and crisp white subtitles.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 21
+  },
+  {
+    "styleCode": "023",
+    "name": "Bình gốm kể chuyện",
+    "nameEn": "Storytelling Ceramic Vase",
+    "blurb": "Bình gốm 3D xoay dưới đèn rọi, hình vẽ trên thân bình chuyển động.",
+    "blurbEn": "Rotating 3D ceramic amphora under a spotlight as painted figures come alive around it.",
+    "category": "faceless",
+    "genre": "văn hoá / sử thi",
+    "genreEn": "culture / epic",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/023.webp",
+    "systemPrompt": "Visual Style #023: Bình gốm kể chuyện (Storytelling Ceramic Vase).\nGenre: văn hoá / sử thi.\nRecommended rendering stack: three, dom.\nCore visual direction: Bình gốm 3D xoay dưới đèn rọi, hình vẽ trên thân bình chuyển động. (Rotating 3D ceramic amphora under a spotlight as painted figures come alive around it.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 22
+  },
+  {
+    "styleCode": "024",
+    "name": "Vách hang dưới ánh đuốc",
+    "nameEn": "Torchlit Cave Wall",
+    "blurb": "Đuốc rọi vách đá sần, hình vẽ thổ hoàng cổ động đậy trong quầng lửa, máy lướt dọc vách.",
+    "blurbEn": "Flickering torchlight sweeping across rough stone while ochre cave drawings animate.",
+    "category": "faceless",
+    "genre": "cổ đại / nguồn gốc",
+    "genreEn": "ancient / origins",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/024.webp",
+    "systemPrompt": "Visual Style #024: Vách hang dưới ánh đuốc (Torchlit Cave Wall).\nGenre: cổ đại / nguồn gốc.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Đuốc rọi vách đá sần, hình vẽ thổ hoàng cổ động đậy trong quầng lửa, máy lướt dọc vách. (Flickering torchlight sweeping across rough stone while ochre cave drawings animate.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 23
+  },
+  {
+    "styleCode": "025",
+    "name": "Tranh khắc gỗ dân gian",
+    "nameEn": "Folk Woodblock Print",
+    "blurb": "Sóng chàm cuộn bọt, truyện dân gian kể bằng mảng màu phẳng.",
+    "blurbEn": "Rolling indigo waves with flat woodblock color planes narrating classic folk tales.",
+    "category": "faceless",
+    "genre": "truyện dân gian",
+    "genreEn": "folklore / legend",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/025.webp",
+    "systemPrompt": "Visual Style #025: Tranh khắc gỗ dân gian (Folk Woodblock Print).\nGenre: truyện dân gian.\nRecommended rendering stack: svg, dom.\nCore visual direction: Sóng chàm cuộn bọt, truyện dân gian kể bằng mảng màu phẳng. (Rolling indigo waves with flat woodblock color planes narrating classic folk tales.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 24
+  },
+  {
+    "styleCode": "026",
+    "name": "Truyện vải nỉ trước giờ ngủ",
+    "nameEn": "Bedtime Felt Craft Story",
+    "blurb": "Thế giới vải nỉ khâu tay, nhịp chậm, ánh đèn ấm.",
+    "blurbEn": "Hand-stitched felt world with slow pacing and warm bedside lighting.",
+    "category": "faceless",
+    "genre": "thiếu nhi / kể chuyện",
+    "genreEn": "kids / storytelling",
+    "techniques": [
+      "svg",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/026.webp",
+    "systemPrompt": "Visual Style #026: Truyện vải nỉ trước giờ ngủ (Bedtime Felt Craft Story).\nGenre: thiếu nhi / kể chuyện.\nRecommended rendering stack: svg, canvas2d, dom.\nCore visual direction: Thế giới vải nỉ khâu tay, nhịp chậm, ánh đèn ấm. (Hand-stitched felt world with slow pacing and warm bedside lighting.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 25
+  },
+  {
+    "styleCode": "027",
+    "name": "Bóc tách cơ khí 3D",
+    "nameEn": "3D Mechanical Exploded View",
+    "blurb": "Vật thể kim loại tách từng lớp dưới đèn studio, có nhãn chú thích.",
+    "blurbEn": "Metallic product separates layer-by-layer under studio lighting with crisp callout labels.",
+    "category": "faceless",
+    "genre": "công nghệ / sản phẩm",
+    "genreEn": "tech / hardware",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/027.webp",
+    "systemPrompt": "Visual Style #027: Bóc tách cơ khí 3D (3D Mechanical Exploded View).\nGenre: công nghệ / sản phẩm.\nRecommended rendering stack: three, dom.\nCore visual direction: Vật thể kim loại tách từng lớp dưới đèn studio, có nhãn chú thích. (Metallic product separates layer-by-layer under studio lighting with crisp callout labels.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 26
+  },
+  {
+    "styleCode": "028",
+    "name": "Bản thảo trung cổ",
+    "nameEn": "Illuminated Medieval Manuscript",
+    "blurb": "Trang sách cổ có chữ dát vàng, hình vẽ lề sống dậy.",
+    "blurbEn": "Antique vellum page with gold-leaf initials and marginalia sketches coming to life.",
+    "category": "faceless",
+    "genre": "lịch sử / sách",
+    "genreEn": "history / books",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/028.webp",
+    "systemPrompt": "Visual Style #028: Bản thảo trung cổ (Illuminated Medieval Manuscript).\nGenre: lịch sử / sách.\nRecommended rendering stack: svg, dom.\nCore visual direction: Trang sách cổ có chữ dát vàng, hình vẽ lề sống dậy. (Antique vellum page with gold-leaf initials and marginalia sketches coming to life.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 27
+  },
+  {
+    "styleCode": "029",
+    "name": "Phim câm kinh dị",
+    "nameEn": "Silent Horror Cinema",
+    "blurb": "Đen trắng, cầu thang méo, cái bóng tự tách khỏi tường.",
+    "blurbEn": "Monochrome expressionist stairs and twisted shadows detaching themselves from the wall.",
+    "category": "faceless",
+    "genre": "bí ẩn / nghệ thuật",
+    "genreEn": "mystery / art",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/029.webp",
+    "systemPrompt": "Visual Style #029: Phim câm kinh dị (Silent Horror Cinema).\nGenre: bí ẩn / nghệ thuật.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Đen trắng, cầu thang méo, cái bóng tự tách khỏi tường. (Monochrome expressionist stairs and twisted shadows detaching themselves from the wall.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 28
+  },
+  {
+    "styleCode": "030",
+    "name": "Cắt cát động 3D",
+    "nameEn": "3D Kinetic Sand Slicing",
+    "blurb": "Dao cắt khối cát nhiều lớp màu thành từng lát. Video thoả mãn.",
+    "blurbEn": "Sharp blade slicing through multi-layered colored kinetic sand blocks for crisp ASMR visuals.",
+    "category": "faceless",
+    "genre": "thư giãn / ASMR",
+    "genreEn": "relax / ASMR",
+    "techniques": [
+      "three",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/030.webp",
+    "systemPrompt": "Visual Style #030: Cắt cát động 3D (3D Kinetic Sand Slicing).\nGenre: thư giãn / ASMR.\nRecommended rendering stack: three, canvas2d, dom.\nCore visual direction: Dao cắt khối cát nhiều lớp màu thành từng lát. Video thoả mãn. (Sharp blade slicing through multi-layered colored kinetic sand blocks for crisp ASMR visuals.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 29
+  },
+  {
+    "styleCode": "031",
+    "name": "Tranh gạch men lật",
+    "nameEn": "Flipping Mosaic Tile Mural",
+    "blurb": "Tường gạch men xanh lật từng cột để đổi cảnh.",
+    "blurbEn": "Blue ceramic tile wall flipping column-by-column to reveal the next scene.",
+    "category": "faceless",
+    "genre": "chuyển cảnh / mẹo",
+    "genreEn": "transitions / tips",
+    "techniques": [
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/031.webp",
+    "systemPrompt": "Visual Style #031: Tranh gạch men lật (Flipping Mosaic Tile Mural).\nGenre: chuyển cảnh / mẹo.\nRecommended rendering stack: dom.\nCore visual direction: Tường gạch men xanh lật từng cột để đổi cảnh. (Blue ceramic tile wall flipping column-by-column to reveal the next scene.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 30
+  },
+  {
+    "styleCode": "032",
+    "name": "Rối bóng giấy đục lỗ",
+    "nameEn": "Perforated Paper Shadow Puppet",
+    "blurb": "Sân khấu rối bóng giấy cắt đục lỗ sau màn hổ phách, khán giả bóng đen ngồi phía dưới.",
+    "blurbEn": "Intricate paper-cut silhouettes performing behind an amber stage screen above an audience.",
+    "category": "faceless",
+    "genre": "sân khấu / kể chuyện",
+    "genreEn": "theater / storytelling",
+    "techniques": [
+      "svg",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/032.webp",
+    "systemPrompt": "Visual Style #032: Rối bóng giấy đục lỗ (Perforated Paper Shadow Puppet).\nGenre: sân khấu / kể chuyện.\nRecommended rendering stack: svg, canvas2d, dom.\nCore visual direction: Sân khấu rối bóng giấy cắt đục lỗ sau màn hổ phách, khán giả bóng đen ngồi phía dưới. (Intricate paper-cut silhouettes performing behind an amber stage screen above an audience.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 31
+  },
+  {
+    "styleCode": "033",
+    "name": "Áp phích du lịch cổ điển",
+    "nameEn": "Vintage Travel Poster",
+    "blurb": "Mặt trời toả quạt, núi tuyết, đoàn tàu lao qua mây.",
+    "blurbEn": "Sunburst rays, snow-capped peaks, and a speeding train cutting through stylized clouds.",
+    "category": "faceless",
+    "genre": "du lịch / khám phá",
+    "genreEn": "travel / discovery",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/033.webp",
+    "systemPrompt": "Visual Style #033: Áp phích du lịch cổ điển (Vintage Travel Poster).\nGenre: du lịch / khám phá.\nRecommended rendering stack: svg, dom.\nCore visual direction: Mặt trời toả quạt, núi tuyết, đoàn tàu lao qua mây. (Sunburst rays, snow-capped peaks, and a speeding train cutting through stylized clouds.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 32
+  },
+  {
+    "styleCode": "034",
+    "name": "Đất sét meme 3D",
+    "nameEn": "3D Clay Meme",
+    "blurb": "Nhân vật đất sét có mặt, nhịp meme ngắn và lật kết.",
+    "blurbEn": "Expressive 3D clay character delivering quick comedic beats and a twist ending.",
+    "category": "faceless",
+    "genre": "giải trí / meme",
+    "genreEn": "entertainment / meme",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/034.webp",
+    "systemPrompt": "Visual Style #034: Đất sét meme 3D (3D Clay Meme).\nGenre: giải trí / meme.\nRecommended rendering stack: three, dom.\nCore visual direction: Nhân vật đất sét có mặt, nhịp meme ngắn và lật kết. (Expressive 3D clay character delivering quick comedic beats and a twist ending.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 33
+  },
+  {
+    "styleCode": "035",
+    "name": "Quán nhỏ đêm mưa 3D",
+    "nameEn": "3D Rainy Night Cafe",
+    "blurb": "Mặt tiền quán nhỏ sáng đèn vàng giữa phố mưa đêm, mặt đường ướt soi bóng, máy đẩy chậm vào quầy.",
+    "blurbEn": "Warmly lit corner shop on a rainy night street with wet pavement reflections and a slow push-in.",
+    "category": "faceless",
+    "genre": "tâm sự / chill",
+    "genreEn": "confession / chill",
+    "techniques": [
+      "three",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/035.webp",
+    "systemPrompt": "Visual Style #035: Quán nhỏ đêm mưa 3D (3D Rainy Night Cafe).\nGenre: tâm sự / chill.\nRecommended rendering stack: three, canvas2d, dom.\nCore visual direction: Mặt tiền quán nhỏ sáng đèn vàng giữa phố mưa đêm, mặt đường ướt soi bóng, máy đẩy chậm vào quầy. (Warmly lit corner shop on a rainy night street with wet pavement reflections and a slow push-in.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 34
+  },
+  {
+    "styleCode": "036",
+    "name": "Phố đêm đông khách 3D",
+    "nameEn": "3D Bustling Night Food Street",
+    "blurb": "Phố đêm 3D sách tranh: quán nhỏ sáng đèn, hàng người vòng góc phố, máy bay lên rồi lao zoom.",
+    "blurbEn": "Storybook 3D night alley with glowing stalls, winding queues, and a sweeping aerial zoom.",
+    "category": "faceless",
+    "genre": "ẩm thực / quán ăn",
+    "genreEn": "food / restaurant",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/036.webp",
+    "systemPrompt": "Visual Style #036: Phố đêm đông khách 3D (3D Bustling Night Food Street).\nGenre: ẩm thực / quán ăn.\nRecommended rendering stack: three, dom.\nCore visual direction: Phố đêm 3D sách tranh: quán nhỏ sáng đèn, hàng người vòng góc phố, máy bay lên rồi lao zoom. (Storybook 3D night alley with glowing stalls, winding queues, and a sweeping aerial zoom.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 35
+  },
+  {
+    "styleCode": "037",
+    "name": "Mười chất liệu một bố cục",
+    "nameEn": "Ten Materials, One Composition",
+    "blurb": "Cùng một cảnh vẽ lại liên tục qua mười chất liệu: sơn dầu, LED, dither, dao động ký, hạt nhựa…",
+    "blurbEn": "One scene re-rendered through ten textures: oil paint, LED matrix, dither, oscilloscope, beads.",
+    "category": "multi-style",
+    "genre": "nghệ thuật / thương hiệu",
+    "genreEn": "art / branding",
+    "techniques": [
+      "webgl-shader",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/037.webp",
+    "systemPrompt": "Visual Style #037: Mười chất liệu một bố cục (Ten Materials, One Composition).\nGenre: nghệ thuật / thương hiệu.\nRecommended rendering stack: webgl-shader, canvas2d, dom.\nCore visual direction: Cùng một cảnh vẽ lại liên tục qua mười chất liệu: sơn dầu, LED, dither, dao động ký, hạt nhựa… (One scene re-rendered through ten textures: oil paint, LED matrix, dither, oscilloscope, beads.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 36
+  },
+  {
+    "styleCode": "038",
+    "name": "Tám chất liệu một cú nhảy",
+    "nameEn": "Eight Materials, One Leap",
+    "blurb": "Cùng một chuyển động, vẽ lại qua tám chất liệu bằng shader.",
+    "blurbEn": "A single athletic motion morphing seamlessly across eight shader-driven art styles.",
+    "category": "multi-style",
+    "genre": "thể thao / chuyển động",
+    "genreEn": "sports / motion",
+    "techniques": [
+      "webgl-shader",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/038.webp",
+    "systemPrompt": "Visual Style #038: Tám chất liệu một cú nhảy (Eight Materials, One Leap).\nGenre: thể thao / chuyển động.\nRecommended rendering stack: webgl-shader, canvas2d, dom.\nCore visual direction: Cùng một chuyển động, vẽ lại qua tám chất liệu bằng shader. (A single athletic motion morphing seamlessly across eight shader-driven art styles.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 37
+  },
+  {
+    "styleCode": "039",
+    "name": "Trailer hành động nhại",
+    "nameEn": "Parody Action Trailer",
+    "blurb": "Quảng cáo tiệm nhỏ làm như trailer phim: lửa, chậm, chữ to.",
+    "blurbEn": "Small-shop ad cut like a blockbuster trailer: fire sparks, slow-mo, and bold impact titles.",
+    "category": "ads",
+    "genre": "quảng cáo hài hước",
+    "genreEn": "humorous ad",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/039.webp",
+    "systemPrompt": "Visual Style #039: Trailer hành động nhại (Parody Action Trailer).\nGenre: quảng cáo hài hước.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Quảng cáo tiệm nhỏ làm như trailer phim: lửa, chậm, chữ to. (Small-shop ad cut like a blockbuster trailer: fire sparks, slow-mo, and bold impact titles.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 38
+  },
+  {
+    "styleCode": "040",
+    "name": "Tranh khắc lino ba màu",
+    "nameEn": "Tri-Color Linocut Poster",
+    "blurb": "Tranh khắc lino đen–đỏ–kem, nhân vật đấm theo nhịp nhạc, chữ slab đóng dấu, tia áp phích.",
+    "blurbEn": "Black, red, and cream linocut print with rhythmic punches, stamped slab type, and sunburst lines.",
+    "category": "ads",
+    "genre": "áp phích / nhịp nhạc",
+    "genreEn": "poster / music beat",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/040.webp",
+    "systemPrompt": "Visual Style #040: Tranh khắc lino ba màu (Tri-Color Linocut Poster).\nGenre: áp phích / nhịp nhạc.\nRecommended rendering stack: svg, dom.\nCore visual direction: Tranh khắc lino đen–đỏ–kem, nhân vật đấm theo nhịp nhạc, chữ slab đóng dấu, tia áp phích. (Black, red, and cream linocut print with rhythmic punches, stamped slab type, and sunburst lines.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 39
+  },
+  {
+    "styleCode": "041",
+    "name": "Mô hình tí hon tilt-shift",
+    "nameEn": "Tilt-Shift Miniature World",
+    "blurb": "Góc phố đêm 3D như mô hình đồ chơi, tilt-shift nhoè trên dưới, máy lao vào lò nướng.",
+    "blurbEn": "Toy-like 3D night street with shallow top-bottom blur diving right into a glowing oven.",
+    "category": "ads",
+    "genre": "ẩm thực / tiệm bánh",
+    "genreEn": "food / bakery",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/041.webp",
+    "systemPrompt": "Visual Style #041: Mô hình tí hon tilt-shift (Tilt-Shift Miniature World).\nGenre: ẩm thực / tiệm bánh.\nRecommended rendering stack: three, dom.\nCore visual direction: Góc phố đêm 3D như mô hình đồ chơi, tilt-shift nhoè trên dưới, máy lao vào lò nướng. (Toy-like 3D night street with shallow top-bottom blur diving right into a glowing oven.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 40
+  },
+  {
+    "styleCode": "042",
+    "name": "Áp phích Bauhaus phá ngộ nhận",
+    "nameEn": "Bauhaus Myth-Buster Poster",
+    "blurb": "Một con số khổng lồ bị chém nát, câu đúng hiện ra.",
+    "blurbEn": "A massive bold statistic gets sliced apart as the real truth locks into frame.",
+    "category": "ads",
+    "genre": "phản biện / chốt ý",
+    "genreEn": "debunk / takeaway",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/042.webp",
+    "systemPrompt": "Visual Style #042: Áp phích Bauhaus phá ngộ nhận (Bauhaus Myth-Buster Poster).\nGenre: phản biện / chốt ý.\nRecommended rendering stack: svg, dom.\nCore visual direction: Một con số khổng lồ bị chém nát, câu đúng hiện ra. (A massive bold statistic gets sliced apart as the real truth locks into frame.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 41
+  },
+  {
+    "styleCode": "043",
+    "name": "HUD camera nhiệt ironbow",
+    "nameEn": "Ironbow Thermal Camera HUD",
+    "blurb": "Ảnh nhiệt tím-đỏ-vàng với HUD đo đạc, cơ thể nguội dần khi chỉ số tụt.",
+    "blurbEn": "Purple-red-yellow thermal vision with telemetry HUD cooling down as metrics drop.",
+    "category": "ads",
+    "genre": "kỹ thuật / đo lường",
+    "genreEn": "engineering / metrics",
+    "techniques": [
+      "webgl-shader",
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/043.webp",
+    "systemPrompt": "Visual Style #043: HUD camera nhiệt ironbow (Ironbow Thermal Camera HUD).\nGenre: kỹ thuật / đo lường.\nRecommended rendering stack: webgl-shader, svg, dom.\nCore visual direction: Ảnh nhiệt tím-đỏ-vàng với HUD đo đạc, cơ thể nguội dần khi chỉ số tụt. (Purple-red-yellow thermal vision with telemetry HUD cooling down as metrics drop.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 42
+  },
+  {
+    "styleCode": "044",
+    "name": "Sách pop-up giấy cắt 3D",
+    "nameEn": "3D Paper Pop-Up Book",
+    "blurb": "Sách pop-up trên bàn gỗ: trang cũ gập xuống, cảnh mới bằng giấy bật dựng lên.",
+    "blurbEn": "Pop-up book on a wooden desk folding flat and springing up a new layered paper scene.",
+    "category": "ads",
+    "genre": "trình bày / dịch vụ",
+    "genreEn": "showcase / services",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/044.webp",
+    "systemPrompt": "Visual Style #044: Sách pop-up giấy cắt 3D (3D Paper Pop-Up Book).\nGenre: trình bày / dịch vụ.\nRecommended rendering stack: three, dom.\nCore visual direction: Sách pop-up trên bàn gỗ: trang cũ gập xuống, cảnh mới bằng giấy bật dựng lên. (Pop-up book on a wooden desk folding flat and springing up a new layered paper scene.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 43
+  },
+  {
+    "styleCode": "045",
+    "name": "Trang manga tram chấm đen trắng",
+    "nameEn": "B&W Halftone Manga Page",
+    "blurb": "Panel manga đen trắng tram chấm, chữ hiệu ứng to đập vào, băng rôn đỏ ở cuối.",
+    "blurbEn": "Screentone manga panels, explosive SFX lettering, and a bold red promo banner finale.",
+    "category": "ads",
+    "genre": "giảm giá / sốc",
+    "genreEn": "flash sale / hype",
+    "techniques": [
+      "svg",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/045.webp",
+    "systemPrompt": "Visual Style #045: Trang manga tram chấm đen trắng (B&W Halftone Manga Page).\nGenre: giảm giá / sốc.\nRecommended rendering stack: svg, canvas2d, dom.\nCore visual direction: Panel manga đen trắng tram chấm, chữ hiệu ứng to đập vào, băng rôn đỏ ở cuối. (Screentone manga panels, explosive SFX lettering, and a bold red promo banner finale.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 44
+  },
+  {
+    "styleCode": "046",
+    "name": "Màu nước phác hoạ",
+    "nameEn": "Sketch & Watercolor Wash",
+    "blurb": "Nét mực tự phác, mảng màu nước loang dần vào.",
+    "blurbEn": "Self-drawing ink contours softly filled by blooming watercolor pigment washes.",
+    "category": "ads",
+    "genre": "mềm mại / lifestyle",
+    "genreEn": "soft / lifestyle",
+    "techniques": [
+      "canvas2d",
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/046.webp",
+    "systemPrompt": "Visual Style #046: Màu nước phác hoạ (Sketch & Watercolor Wash).\nGenre: mềm mại / lifestyle.\nRecommended rendering stack: canvas2d, svg, dom.\nCore visual direction: Nét mực tự phác, mảng màu nước loang dần vào. (Self-drawing ink contours softly filled by blooming watercolor pigment washes.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 45
+  },
+  {
+    "styleCode": "047",
+    "name": "Origami tự gấp dưới đèn bàn",
+    "nameEn": "Self-Folding Desk Origami",
+    "blurb": "Các tấm giấy tự gấp thành mô hình origami 3D trên bàn gỗ ấm, hạc giấy bay ngang.",
+    "blurbEn": "Paper sheets folding themselves into 3D origami under a warm lamp as paper cranes glide past.",
+    "category": "ads",
+    "genre": "sáng tạo / tinh tế",
+    "genreEn": "creative / delicate",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/047.webp",
+    "systemPrompt": "Visual Style #047: Origami tự gấp dưới đèn bàn (Self-Folding Desk Origami).\nGenre: sáng tạo / tinh tế.\nRecommended rendering stack: three, dom.\nCore visual direction: Các tấm giấy tự gấp thành mô hình origami 3D trên bàn gỗ ấm, hạc giấy bay ngang. (Paper sheets folding themselves into 3D origami under a warm lamp as paper cranes glide past.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 46
+  },
+  {
+    "styleCode": "048",
+    "name": "Zine photocopy cắt dán",
+    "nameEn": "Photocopy Collage Zine",
+    "blurb": "Trang zine đen trắng tram chấm điểm đỏ cam: chữ cắt báo, kéo cắt sticker, băng keo dán.",
+    "blurbEn": "Gritty B&W photocopied zine with red-orange accents, ransom text, scissors, and tape.",
+    "category": "ads",
+    "genre": "thời trang / flash sale",
+    "genreEn": "fashion / flash sale",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/048.webp",
+    "systemPrompt": "Visual Style #048: Zine photocopy cắt dán (Photocopy Collage Zine).\nGenre: thời trang / flash sale.\nRecommended rendering stack: svg, dom.\nCore visual direction: Trang zine đen trắng tram chấm điểm đỏ cam: chữ cắt báo, kéo cắt sticker, băng keo dán. (Gritty B&W photocopied zine with red-orange accents, ransom text, scissors, and tape.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 47
+  },
+  {
+    "styleCode": "049",
+    "name": "Đảo voxel isometric lơ lửng",
+    "nameEn": "Floating Isometric Voxel Island",
+    "blurb": "Hòn đảo khối lập phương nhìn isometric nổ tung thành hàng trăm khối rồi tự lắp lại.",
+    "blurbEn": "Isometric cube island exploding into hundreds of colorful voxels and reassembling cleanly.",
+    "category": "ads",
+    "genre": "công nghệ / game",
+    "genreEn": "tech / gaming",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/049.webp",
+    "systemPrompt": "Visual Style #049: Đảo voxel isometric lơ lửng (Floating Isometric Voxel Island).\nGenre: công nghệ / game.\nRecommended rendering stack: three, dom.\nCore visual direction: Hòn đảo khối lập phương nhìn isometric nổ tung thành hàng trăm khối rồi tự lắp lại. (Isometric cube island exploding into hundreds of colorful voxels and reassembling cleanly.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 48
+  },
+  {
+    "styleCode": "050",
+    "name": "Bóng bay xoắn 3D",
+    "nameEn": "3D Twisted Balloon Character",
+    "blurb": "Nhân vật bóng bay trong phòng pastel, hài và dễ thương.",
+    "blurbEn": "Playful 3D balloon animal characters bouncing through a pastel room.",
+    "category": "ads",
+    "genre": "sinh nhật / dễ thương",
+    "genreEn": "birthday / cute",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/050.webp",
+    "systemPrompt": "Visual Style #050: Bóng bay xoắn 3D (3D Twisted Balloon Character).\nGenre: sinh nhật / dễ thương.\nRecommended rendering stack: three, dom.\nCore visual direction: Nhân vật bóng bay trong phòng pastel, hài và dễ thương. (Playful 3D balloon animal characters bouncing through a pastel room.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 49
+  },
+  {
+    "styleCode": "051",
+    "name": "Áp phích Art Deco vàng kim",
+    "nameEn": "Gold Art Deco Poster",
+    "blurb": "Khung Art Deco đen vàng đối xứng, vật nét vàng biến hoá thành tia nắng ánh kim.",
+    "blurbEn": "Symmetrical black-and-gold Art Deco frame morphing line motifs into metallic sunbeams.",
+    "category": "ads",
+    "genre": "cao cấp / sự kiện",
+    "genreEn": "luxury / events",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/051.webp",
+    "systemPrompt": "Visual Style #051: Áp phích Art Deco vàng kim (Gold Art Deco Poster).\nGenre: cao cấp / sự kiện.\nRecommended rendering stack: svg, dom.\nCore visual direction: Khung Art Deco đen vàng đối xứng, vật nét vàng biến hoá thành tia nắng ánh kim. (Symmetrical black-and-gold Art Deco frame morphing line motifs into metallic sunbeams.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 50
+  },
+  {
+    "styleCode": "052",
+    "name": "Hoạt hình rubber-hose phim cũ",
+    "nameEn": "1930s Rubber-Hose Cartoon",
+    "blurb": "Hoạt hình đen trắng sepia kiểu thập niên 30: nhân vật tay ống, hạt phim, iris đóng.",
+    "blurbEn": "Sepia monochrome rubber-hose animation with film grain, bouncing limbs, and iris-out.",
+    "category": "ads",
+    "genre": "retro / giải trí",
+    "genreEn": "retro / entertainment",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/052.webp",
+    "systemPrompt": "Visual Style #052: Hoạt hình rubber-hose phim cũ (1930s Rubber-Hose Cartoon).\nGenre: retro / giải trí.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Hoạt hình đen trắng sepia kiểu thập niên 30: nhân vật tay ống, hạt phim, iris đóng. (Sepia monochrome rubber-hose animation with film grain, bouncing limbs, and iris-out.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 51
+  },
+  {
+    "styleCode": "053",
+    "name": "Món ăn anime lấp lánh",
+    "nameEn": "Sparkling Anime Gourmet Dish",
+    "blurb": "Cận cảnh món ăn vẽ kiểu anime bóng bẩy, lấp lánh, hơi nóng bốc rồi lùi ra quán đêm.",
+    "blurbEn": "Mouthwatering glossy anime food close-up with rising steam pulling back to a cozy night diner.",
+    "category": "ads",
+    "genre": "F&B / đồ ăn",
+    "genreEn": "F&B / food",
+    "techniques": [
+      "canvas2d",
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/053.webp",
+    "systemPrompt": "Visual Style #053: Món ăn anime lấp lánh (Sparkling Anime Gourmet Dish).\nGenre: F&B / đồ ăn.\nRecommended rendering stack: canvas2d, svg, dom.\nCore visual direction: Cận cảnh món ăn vẽ kiểu anime bóng bẩy, lấp lánh, hơi nóng bốc rồi lùi ra quán đêm. (Mouthwatering glossy anime food close-up with rising steam pulling back to a cozy night diner.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 52
+  },
+  {
+    "styleCode": "054",
+    "name": "Tranh khắc thực vật cổ",
+    "nameEn": "Vintage Botanical Engraving",
+    "blurb": "Trang tranh thực vật cổ trên giấy ố: nét mực tự vẽ, màu nước loang, tên Latin nghiêng.",
+    "blurbEn": "Aged parchment botanical plate with self-inking line art, watercolor tint, and Latin captions.",
+    "category": "ads",
+    "genre": "thảo mộc / organic",
+    "genreEn": "herbal / organic",
+    "techniques": [
+      "svg",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/054.webp",
+    "systemPrompt": "Visual Style #054: Tranh khắc thực vật cổ (Vintage Botanical Engraving).\nGenre: thảo mộc / organic.\nRecommended rendering stack: svg, canvas2d, dom.\nCore visual direction: Trang tranh thực vật cổ trên giấy ố: nét mực tự vẽ, màu nước loang, tên Latin nghiêng. (Aged parchment botanical plate with self-inking line art, watercolor tint, and Latin captions.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 53
+  },
+  {
+    "styleCode": "055",
+    "name": "Thế giới kẹo 3D lông xù",
+    "nameEn": "Fluffy 3D Pastel Candy World",
+    "blurb": "Thế giới 3D pastel hồng tím: chủ thể lông bết đi vào cỗ máy, bước ra trắng xù.",
+    "blurbEn": "Pink-violet 3D world where tangled fur enters a machine and emerges soft and spotless.",
+    "category": "ads",
+    "genre": "chăm sóc / làm đẹp",
+    "genreEn": "care / beauty",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/055.webp",
+    "systemPrompt": "Visual Style #055: Thế giới kẹo 3D lông xù (Fluffy 3D Pastel Candy World).\nGenre: chăm sóc / làm đẹp.\nRecommended rendering stack: three, dom.\nCore visual direction: Thế giới 3D pastel hồng tím: chủ thể lông bết đi vào cỗ máy, bước ra trắng xù. (Pink-violet 3D world where tangled fur enters a machine and emerges soft and spotless.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 54
+  },
+  {
+    "styleCode": "056",
+    "name": "Màn hình máy tính 90s pixel",
+    "nameEn": "90s Pixel Desktop OS",
+    "blurb": "Desktop thập niên 90 pixel art: con trỏ mở file, hộp thoại cài đặt, cửa sổ bật cứng.",
+    "blurbEn": "Retro 90s desktop pixel art: cursor opening files, setup dialogs, and snappy pop-up windows.",
+    "category": "ads",
+    "genre": "phần mềm / retro",
+    "genreEn": "software / retro",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/056.webp",
+    "systemPrompt": "Visual Style #056: Màn hình máy tính 90s pixel (90s Pixel Desktop OS).\nGenre: phần mềm / retro.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Desktop thập niên 90 pixel art: con trỏ mở file, hộp thoại cài đặt, cửa sổ bật cứng. (Retro 90s desktop pixel art: cursor opening files, setup dialogs, and snappy pop-up windows.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 55
+  },
+  {
+    "styleCode": "057",
+    "name": "Tranh bút sáp thiếu nhi",
+    "nameEn": "Kids Crayon Drawing",
+    "blurb": "Tranh bút sáp trẻ con nét run, gạch chéo lộ giấy, cảnh cuộn từ phòng lên vũ trụ.",
+    "blurbEn": "Wobbly childhood crayon strokes revealing paper texture, panning from a bedroom to outer space.",
+    "category": "ads",
+    "genre": "gia đình / sáng tạo",
+    "genreEn": "family / creative",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/057.webp",
+    "systemPrompt": "Visual Style #057: Tranh bút sáp thiếu nhi (Kids Crayon Drawing).\nGenre: gia đình / sáng tạo.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Tranh bút sáp trẻ con nét run, gạch chéo lộ giấy, cảnh cuộn từ phòng lên vũ trụ. (Wobbly childhood crayon strokes revealing paper texture, panning from a bedroom to outer space.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 56
+  },
+  {
+    "styleCode": "058",
+    "name": "Cắt vật thể thủy tinh 3D",
+    "nameEn": "3D Glass Fruit Slicing",
+    "blurb": "Dao cắt trái cây thủy tinh trong suốt trên bàn gỗ tối, caustics màu gợn trên mặt gỗ.",
+    "blurbEn": "Knife slicing translucent crystal fruit on dark wood with shimmering colored caustics.",
+    "category": "faceless",
+    "genre": "ASMR / thị giác",
+    "genreEn": "ASMR / visual",
+    "techniques": [
+      "three",
+      "webgl-shader",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/058.webp",
+    "systemPrompt": "Visual Style #058: Cắt vật thể thủy tinh 3D (3D Glass Fruit Slicing).\nGenre: ASMR / thị giác.\nRecommended rendering stack: three, webgl-shader, dom.\nCore visual direction: Dao cắt trái cây thủy tinh trong suốt trên bàn gỗ tối, caustics màu gợn trên mặt gỗ. (Knife slicing translucent crystal fruit on dark wood with shimmering colored caustics.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 57
+  },
+  {
+    "styleCode": "059",
+    "name": "Phông nền anime gió lộng",
+    "nameEn": "Windy Anime Sky Backdrop",
+    "blurb": "Phông nền anime vẽ tay: đồi cỏ lộng gió, mây khổng lồ, camera ngước theo vật bay tới mặt trời.",
+    "blurbEn": "Hand-painted anime meadow and towering cumulus clouds tilting up toward the sun.",
+    "category": "faceless",
+    "genre": "trích dẫn / cảm xúc",
+    "genreEn": "quotes / emotion",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/059.webp",
+    "systemPrompt": "Visual Style #059: Phông nền anime gió lộng (Windy Anime Sky Backdrop).\nGenre: trích dẫn / cảm xúc.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Phông nền anime vẽ tay: đồi cỏ lộng gió, mây khổng lồ, camera ngước theo vật bay tới mặt trời. (Hand-painted anime meadow and towering cumulus clouds tilting up toward the sun.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 58
+  },
+  {
+    "styleCode": "060",
+    "name": "Phòng ngủ 3D đổi ánh sáng",
+    "nameEn": "3D Bedroom Light Shift",
+    "blurb": "Phòng trẻ con 3D ban đêm: một nguồn sáng nhỏ xua bóng tối, phòng chuyển từ ấm tối sang xanh dịu.",
+    "blurbEn": "Nighttime 3D kids room where a gentle glow banishes shadows into calm sky blue.",
+    "category": "faceless",
+    "genre": "nội thất / thư giãn",
+    "genreEn": "interior / calm",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/060.webp",
+    "systemPrompt": "Visual Style #060: Phòng ngủ 3D đổi ánh sáng (3D Bedroom Light Shift).\nGenre: nội thất / thư giãn.\nRecommended rendering stack: three, dom.\nCore visual direction: Phòng trẻ con 3D ban đêm: một nguồn sáng nhỏ xua bóng tối, phòng chuyển từ ấm tối sang xanh dịu. (Nighttime 3D kids room where a gentle glow banishes shadows into calm sky blue.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 59
+  },
+  {
+    "styleCode": "061",
+    "name": "Kính bóng trời xanh Y2K",
+    "nameEn": "Y2K Glossy Blue Sky & Chrome",
+    "blurb": "Trời xanh, đồi cỏ, bong bóng kính và vòng crôm bóng loáng kiểu Y2K trong veo.",
+    "blurbEn": "Bright blue skies, rolling hills, glass bubbles, and shiny Y2K chrome rings.",
+    "category": "ads",
+    "genre": "gen Z / phụ kiện",
+    "genreEn": "gen Z / accessories",
+    "techniques": [
+      "webgl-shader",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/061.webp",
+    "systemPrompt": "Visual Style #061: Kính bóng trời xanh Y2K (Y2K Glossy Blue Sky & Chrome).\nGenre: gen Z / phụ kiện.\nRecommended rendering stack: webgl-shader, dom.\nCore visual direction: Trời xanh, đồi cỏ, bong bóng kính và vòng crôm bóng loáng kiểu Y2K trong veo. (Bright blue skies, rolling hills, glass bubbles, and shiny Y2K chrome rings.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 60
+  },
+  {
+    "styleCode": "062",
+    "name": "Poster in risograph 3 màu",
+    "nameEn": "Tri-Color Risograph Poster",
+    "blurb": "Poster in risograph cam-xanh-vàng lệch khuôn, chấm halftone, đĩa than quay theo nhịp.",
+    "blurbEn": "Misregistered orange-blue-yellow risograph poster with halftone dots and a spinning vinyl record.",
+    "category": "ads",
+    "genre": "âm nhạc / workshop",
+    "genreEn": "music / workshop",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/062.webp",
+    "systemPrompt": "Visual Style #062: Poster in risograph 3 màu (Tri-Color Risograph Poster).\nGenre: âm nhạc / workshop.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Poster in risograph cam-xanh-vàng lệch khuôn, chấm halftone, đĩa than quay theo nhịp. (Misregistered orange-blue-yellow risograph poster with halftone dots and a spinning vinyl record.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 61
+  },
+  {
+    "styleCode": "063",
+    "name": "Poster phim kinh dị màu 60s",
+    "nameEn": "60s Retro Horror Comedy Poster",
+    "blurb": "Cảnh phim kinh dị hài màu rực thập niên 60 vẽ phẳng, hạt phim, quả cầu đổi tím sang xanh.",
+    "blurbEn": "Vibrant 60s flat-vector spooky comedy scene with film grain and a color-shifting orb.",
+    "category": "faceless",
+    "genre": "hài / bí ẩn",
+    "genreEn": "comedy / mystery",
+    "techniques": [
+      "svg",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/063.webp",
+    "systemPrompt": "Visual Style #063: Poster phim kinh dị màu 60s (60s Retro Horror Comedy Poster).\nGenre: hài / bí ẩn.\nRecommended rendering stack: svg, canvas2d, dom.\nCore visual direction: Cảnh phim kinh dị hài màu rực thập niên 60 vẽ phẳng, hạt phim, quả cầu đổi tím sang xanh. (Vibrant 60s flat-vector spooky comedy scene with film grain and a color-shifting orb.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 62
+  },
+  {
+    "styleCode": "064",
+    "name": "Poster xiếc phẳng sọc toả tia",
+    "nameEn": "Flat Sunburst Circus Poster",
+    "blurb": "Sân khấu xiếc vector phẳng, phông sọc đỏ-kem toả tia, con vật nhảy qua vòng lửa.",
+    "blurbEn": "Flat vector circus ring with red-cream striped rays and animals leaping through hoops.",
+    "category": "ads",
+    "genre": "khai trương / khuyến mãi",
+    "genreEn": "grand opening / promo",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/064.webp",
+    "systemPrompt": "Visual Style #064: Poster xiếc phẳng sọc toả tia (Flat Sunburst Circus Poster).\nGenre: khai trương / khuyến mãi.\nRecommended rendering stack: svg, dom.\nCore visual direction: Sân khấu xiếc vector phẳng, phông sọc đỏ-kem toả tia, con vật nhảy qua vòng lửa. (Flat vector circus ring with red-cream striped rays and animals leaping through hoops.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 63
+  },
+  {
+    "styleCode": "065",
+    "name": "Tấm đan len stop-motion",
+    "nameEn": "Stop-Motion Knitted Wool",
+    "blurb": "Cả khung là mũi len đan chữ V, đồi len, thảm ô móc, vật len đính nổi rung kiểu stop-motion.",
+    "blurbEn": "Entire frame woven from V-stitch yarn hills, crochet rugs, and tactile stop-motion wool props.",
+    "category": "ads",
+    "genre": "thủ công / giữ ấm",
+    "genreEn": "craft / cozy",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/065.webp",
+    "systemPrompt": "Visual Style #065: Tấm đan len stop-motion (Stop-Motion Knitted Wool).\nGenre: thủ công / giữ ấm.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Cả khung là mũi len đan chữ V, đồi len, thảm ô móc, vật len đính nổi rung kiểu stop-motion. (Entire frame woven from V-stitch yarn hills, crochet rugs, and tactile stop-motion wool props.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 64
+  },
+  {
+    "styleCode": "066",
+    "name": "Kính đóng băng tan lộ ánh ấm",
+    "nameEn": "Melting Frost Window Reveal",
+    "blurb": "Băng lông vũ mọc kín ô kính xanh đêm, rồi một lỗ tan mở ra cảnh quán ấm nhoè đèn vàng.",
+    "blurbEn": "Feathery ice crystals coating midnight glass, melting open to a warm golden cafe.",
+    "category": "ads",
+    "genre": "mùa đông / đồ uống ấm",
+    "genreEn": "winter / warm drinks",
+    "techniques": [
+      "webgl-shader",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/066.webp",
+    "systemPrompt": "Visual Style #066: Kính đóng băng tan lộ ánh ấm (Melting Frost Window Reveal).\nGenre: mùa đông / đồ uống ấm.\nRecommended rendering stack: webgl-shader, dom.\nCore visual direction: Băng lông vũ mọc kín ô kính xanh đêm, rồi một lỗ tan mở ra cảnh quán ấm nhoè đèn vàng. (Feathery ice crystals coating midnight glass, melting open to a warm golden cafe.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 65
+  },
+  {
+    "styleCode": "067",
+    "name": "Thạch 3D trong suốt nảy rung",
+    "nameEn": "Translucent 3D Jiggling Jelly",
+    "blurb": "Khối thạch và gấu dẻo 3D trong suốt nảy rung trên sàn gương tím hồng.",
+    "blurbEn": "Bouncy translucent jelly blocks and gummy bears wobbling on a pink-violet mirrored floor.",
+    "category": "ads",
+    "genre": "đồ ngọt / vui nhộn",
+    "genreEn": "sweets / playful",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/067.webp",
+    "systemPrompt": "Visual Style #067: Thạch 3D trong suốt nảy rung (Translucent 3D Jiggling Jelly).\nGenre: đồ ngọt / vui nhộn.\nRecommended rendering stack: three, dom.\nCore visual direction: Khối thạch và gấu dẻo 3D trong suốt nảy rung trên sàn gương tím hồng. (Bouncy translucent jelly blocks and gummy bears wobbling on a pink-violet mirrored floor.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 66
+  },
+  {
+    "styleCode": "068",
+    "name": "Linh vật đồ chơi nhựa 3D lắp món",
+    "nameEn": "3D Vinyl Toy Chef Assembly",
+    "blurb": "Linh vật 3D bóng như đồ chơi nhựa tung món lên trời tím hồng, nguyên liệu bay tới lắp ráp.",
+    "blurbEn": "Glossy toy mascot tossing ingredients into a pastel sky as pieces snap together mid-air.",
+    "category": "ads",
+    "genre": "ẩm thực / sản phẩm",
+    "genreEn": "food / product",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/068.webp",
+    "systemPrompt": "Visual Style #068: Linh vật đồ chơi nhựa 3D lắp món (3D Vinyl Toy Chef Assembly).\nGenre: ẩm thực / sản phẩm.\nRecommended rendering stack: three, dom.\nCore visual direction: Linh vật 3D bóng như đồ chơi nhựa tung món lên trời tím hồng, nguyên liệu bay tới lắp ráp. (Glossy toy mascot tossing ingredients into a pastel sky as pieces snap together mid-air.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 67
+  },
+  {
+    "styleCode": "069",
+    "name": "Sa mạc xà cừ phụ đề serif",
+    "nameEn": "Pearlescent Desert Serif Subtitles",
+    "blurb": "Sa mạc 3D ánh xà cừ pastel, vật phát sáng trôi trên trời, phụ đề serif hiện từng cụm từ.",
+    "blurbEn": "Pastel iridescent 3D dunes with floating glowing orbs and phrase-by-phrase serif captions.",
+    "category": "faceless",
+    "genre": "triết lý / nghệ thuật",
+    "genreEn": "philosophy / art",
+    "techniques": [
+      "three",
+      "webgl-shader",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/069.webp",
+    "systemPrompt": "Visual Style #069: Sa mạc xà cừ phụ đề serif (Pearlescent Desert Serif Subtitles).\nGenre: triết lý / nghệ thuật.\nRecommended rendering stack: three, webgl-shader, dom.\nCore visual direction: Sa mạc 3D ánh xà cừ pastel, vật phát sáng trôi trên trời, phụ đề serif hiện từng cụm từ. (Pastel iridescent 3D dunes with floating glowing orbs and phrase-by-phrase serif captions.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 68
+  },
+  {
+    "styleCode": "070",
+    "name": "Mô hình phố tilt-shift low-poly",
+    "nameEn": "Low-Poly Tilt-Shift City Traffic",
+    "blurb": "Khu phố 3D low-poly màu kẹo như mô hình, dải giữa nét, xe chạy vù quanh vòng xuyến.",
+    "blurbEn": "Candy-colored low-poly miniature neighborhood with crisp dashed roads and zipping cars.",
+    "category": "ads",
+    "genre": "giao hàng / di chuyển",
+    "genreEn": "delivery / mobility",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/070.webp",
+    "systemPrompt": "Visual Style #070: Mô hình phố tilt-shift low-poly (Low-Poly Tilt-Shift City Traffic).\nGenre: giao hàng / di chuyển.\nRecommended rendering stack: three, dom.\nCore visual direction: Khu phố 3D low-poly màu kẹo như mô hình, dải giữa nét, xe chạy vù quanh vòng xuyến. (Candy-colored low-poly miniature neighborhood with crisp dashed roads and zipping cars.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 69
+  },
+  {
+    "styleCode": "071",
+    "name": "Sân khấu opera rèm nhung vàng",
+    "nameEn": "Gilded Velvet Opera Stage",
+    "blurb": "Khung sân khấu mạ vàng, rèm nhung đỏ vén ra, vật biểu tượng hiện trong vòng đèn rọi.",
+    "blurbEn": "Ornate gold proscenium arch with parting red velvet curtains spotlighting the hero object.",
+    "category": "ads",
+    "genre": "ra mắt lớn / gala",
+    "genreEn": "major launch / gala",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/071.webp",
+    "systemPrompt": "Visual Style #071: Sân khấu opera rèm nhung vàng (Gilded Velvet Opera Stage).\nGenre: ra mắt lớn / gala.\nRecommended rendering stack: svg, dom.\nCore visual direction: Khung sân khấu mạ vàng, rèm nhung đỏ vén ra, vật biểu tượng hiện trong vòng đèn rọi. (Ornate gold proscenium arch with parting red velvet curtains spotlighting the hero object.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 70
+  },
+  {
+    "styleCode": "072",
+    "name": "Đất sét 3D macro mờ tiền cảnh",
+    "nameEn": "Macro Stop-Motion Claymation",
+    "blurb": "Nhân vật đất sét 3D có vân tay, stop-motion 12 hình/s, tiền cảnh cỏ nhoè kiểu macro.",
+    "blurbEn": "Fingerprint-textured 3D clay figures animated at 12fps with dreamy macro foreground grass.",
+    "category": "ads",
+    "genre": "story / sản phẩm",
+    "genreEn": "story / product",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/072.webp",
+    "systemPrompt": "Visual Style #072: Đất sét 3D macro mờ tiền cảnh (Macro Stop-Motion Claymation).\nGenre: story / sản phẩm.\nRecommended rendering stack: three, dom.\nCore visual direction: Nhân vật đất sét 3D có vân tay, stop-motion 12 hình/s, tiền cảnh cỏ nhoè kiểu macro. (Fingerprint-textured 3D clay figures animated at 12fps with dreamy macro foreground grass.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 71
+  },
+  {
+    "styleCode": "073",
+    "name": "Macro vảy hạt cườm lấy nét",
+    "nameEn": "Macro Beaded Scales Focus",
+    "blurb": "Cận cảnh macro mặt vảy như hạt cườm xanh tím, độ sâu rất mỏng, một hoạ tiết tròn lấy nét.",
+    "blurbEn": "Ultra-shallow depth-of-field macro shot across blue-violet beaded textures locking onto one emblem.",
+    "category": "faceless",
+    "genre": "vĩ mô / thẩm mỹ",
+    "genreEn": "macro / aesthetic",
+    "techniques": [
+      "webgl-shader",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/073.webp",
+    "systemPrompt": "Visual Style #073: Macro vảy hạt cườm lấy nét (Macro Beaded Scales Focus).\nGenre: vĩ mô / thẩm mỹ.\nRecommended rendering stack: webgl-shader, dom.\nCore visual direction: Cận cảnh macro mặt vảy như hạt cườm xanh tím, độ sâu rất mỏng, một hoạ tiết tròn lấy nét. (Ultra-shallow depth-of-field macro shot across blue-violet beaded textures locking onto one emblem.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 72
+  },
+  {
+    "styleCode": "074",
+    "name": "Hành lang Art Deco đồng đỏ",
+    "nameEn": "Red Marble Art Deco Corridor",
+    "blurb": "Hành lang 3D đối xứng đá đỏ, đồng thau và chrome, camera bay xuyên tới vòm cửa sáng.",
+    "blurbEn": "Symmetrical 3D red stone, brass, and chrome hallway flying smoothly toward a luminous arch.",
+    "category": "ads",
+    "genre": "sang trọng / bất động sản",
+    "genreEn": "luxury / real estate",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/074.webp",
+    "systemPrompt": "Visual Style #074: Hành lang Art Deco đồng đỏ (Red Marble Art Deco Corridor).\nGenre: sang trọng / bất động sản.\nRecommended rendering stack: three, dom.\nCore visual direction: Hành lang 3D đối xứng đá đỏ, đồng thau và chrome, camera bay xuyên tới vòm cửa sáng. (Symmetrical 3D red stone, brass, and chrome hallway flying smoothly toward a luminous arch.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 73
+  },
+  {
+    "styleCode": "075",
+    "name": "Quảng cáo TV 70s thước vẽ hoa",
+    "nameEn": "70s Floral TV Commercial",
+    "blurb": "Bàn caro nắng chiều nhìn từ trên, bánh răng vẽ hoa, lớp phim TV cũ bo góc, hạt ấm.",
+    "blurbEn": "Overhead sunny gingham table with floral cogs and rounded vintage TV tube grain.",
+    "category": "ads",
+    "genre": "đồ gia dụng / cổ điển",
+    "genreEn": "homeware / vintage",
+    "techniques": [
+      "svg",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/075.webp",
+    "systemPrompt": "Visual Style #075: Quảng cáo TV 70s thước vẽ hoa (70s Floral TV Commercial).\nGenre: đồ gia dụng / cổ điển.\nRecommended rendering stack: svg, canvas2d, dom.\nCore visual direction: Bàn caro nắng chiều nhìn từ trên, bánh răng vẽ hoa, lớp phim TV cũ bo góc, hạt ấm. (Overhead sunny gingham table with floral cogs and rounded vintage TV tube grain.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 74
+  },
+  {
+    "styleCode": "076",
+    "name": "Phác chì trượt lộ món thật",
+    "nameEn": "Pencil Sketch Slide-Reveal",
+    "blurb": "Nét chì tự vẽ món ăn trên giấy kẻ dòng, tờ giấy trượt đi lộ món thật đúng vị trí.",
+    "blurbEn": "Self-drawing pencil sketch on lined paper sliding aside to reveal the real dish aligned below.",
+    "category": "ads",
+    "genre": "nhà hàng / hé lộ",
+    "genreEn": "restaurant / reveal",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/076.webp",
+    "systemPrompt": "Visual Style #076: Phác chì trượt lộ món thật (Pencil Sketch Slide-Reveal).\nGenre: nhà hàng / hé lộ.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Nét chì tự vẽ món ăn trên giấy kẻ dòng, tờ giấy trượt đi lộ món thật đúng vị trí. (Self-drawing pencil sketch on lined paper sliding aside to reveal the real dish aligned below.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 75
+  },
+  {
+    "styleCode": "077",
+    "name": "Nét bút bi sôi nguệch ngoạc",
+    "nameEn": "Boiling Ballpoint Doodle",
+    "blurb": "Hoạt hình nét bút bi rung liên tục trên giấy ngà, tô bút dạ lem, một phòng một tình huống.",
+    "blurbEn": "Line-boil ballpoint pen animation on cream paper with marker smudges in a relatable room.",
+    "category": "faceless",
+    "genre": "học tập / tâm sự",
+    "genreEn": "study / journaling",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/077.webp",
+    "systemPrompt": "Visual Style #077: Nét bút bi sôi nguệch ngoạc (Boiling Ballpoint Doodle).\nGenre: học tập / tâm sự.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Hoạt hình nét bút bi rung liên tục trên giấy ngà, tô bút dạ lem, một phòng một tình huống. (Line-boil ballpoint pen animation on cream paper with marker smudges in a relatable room.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 76
+  },
+  {
+    "styleCode": "078",
+    "name": "Vải nhuộm chàm đổi màu loang",
+    "nameEn": "Indigo Dye Cloth Bleeding",
+    "blurb": "Tấm vải dệt thô nhấc khỏi chum, màu lục loang dần thành chàm, hoạ tiết trắng hiện rõ.",
+    "blurbEn": "Raw woven fabric lifted from a dye vat as green bleeds into deep indigo, revealing crisp white patterns.",
+    "category": "ads",
+    "genre": "thời trang / thủ công",
+    "genreEn": "fashion / handmade",
+    "techniques": [
+      "webgl-shader",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/078.webp",
+    "systemPrompt": "Visual Style #078: Vải nhuộm chàm đổi màu loang (Indigo Dye Cloth Bleeding).\nGenre: thời trang / thủ công.\nRecommended rendering stack: webgl-shader, dom.\nCore visual direction: Tấm vải dệt thô nhấc khỏi chum, màu lục loang dần thành chàm, hoạ tiết trắng hiện rõ. (Raw woven fabric lifted from a dye vat as green bleeds into deep indigo, revealing crisp white patterns.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 77
+  },
+  {
+    "styleCode": "079",
+    "name": "Sân khấu rối 3D sơn mài mặt gương",
+    "nameEn": "Lacquer Water Puppet Stage 3D",
+    "blurb": "Thuỷ đình mái đỏ đèn lồng đêm, con rối 3D bóng sơn mài diễn trên mặt hồ phản chiếu.",
+    "blurbEn": "Red-roofed water pavilion at night with glossy 3D lacquer puppets dancing on mirror water.",
+    "category": "ads",
+    "genre": "văn hoá / sự kiện",
+    "genreEn": "culture / event",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/079.webp",
+    "systemPrompt": "Visual Style #079: Sân khấu rối 3D sơn mài mặt gương (Lacquer Water Puppet Stage 3D).\nGenre: văn hoá / sự kiện.\nRecommended rendering stack: three, dom.\nCore visual direction: Thuỷ đình mái đỏ đèn lồng đêm, con rối 3D bóng sơn mài diễn trên mặt hồ phản chiếu. (Red-roofed water pavilion at night with glossy 3D lacquer puppets dancing on mirror water.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 78
+  },
+  {
+    "styleCode": "080",
+    "name": "Tranh cuộn dân gian minhwa cử động",
+    "nameEn": "Animated Minhwa Folk Scroll",
+    "blurb": "Tranh cuộn lụa xanh giấy ngà, con vật nét cọ khô cử động cắt giấy, con dấu đỏ chốt.",
+    "blurbEn": "Blue silk and ivory scroll with dry-brush cutouts moving gently and a red seal stamp finale.",
+    "category": "ads",
+    "genre": "truyền thống / quà tặng",
+    "genreEn": "tradition / gifting",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/080.webp",
+    "systemPrompt": "Visual Style #080: Tranh cuộn dân gian minhwa cử động (Animated Minhwa Folk Scroll).\nGenre: truyền thống / quà tặng.\nRecommended rendering stack: svg, dom.\nCore visual direction: Tranh cuộn lụa xanh giấy ngà, con vật nét cọ khô cử động cắt giấy, con dấu đỏ chốt. (Blue silk and ivory scroll with dry-brush cutouts moving gently and a red seal stamp finale.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 79
+  },
+  {
+    "styleCode": "081",
+    "name": "Gốm vỡ tự ghép vàng kintsugi 3D",
+    "nameEn": "3D Kintsugi Gold Pottery Repair",
+    "blurb": "Mảnh gốm 3D tự bay lại ghép thành bát dưới nắng xiên, vàng lỏng chảy dọc vết nứt.",
+    "blurbEn": "Shattered 3D ceramic shards flying together in sunlight as molten gold seals every crack.",
+    "category": "ads",
+    "genre": "chữa lành / giá trị",
+    "genreEn": "healing / value",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/081.webp",
+    "systemPrompt": "Visual Style #081: Gốm vỡ tự ghép vàng kintsugi 3D (3D Kintsugi Gold Pottery Repair).\nGenre: chữa lành / giá trị.\nRecommended rendering stack: three, dom.\nCore visual direction: Mảnh gốm 3D tự bay lại ghép thành bát dưới nắng xiên, vàng lỏng chảy dọc vết nứt. (Shattered 3D ceramic shards flying together in sunlight as molten gold seals every crack.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 80
+  },
+  {
+    "styleCode": "082",
+    "name": "Tranh dân gian Madhubani tự vẽ",
+    "nameEn": "Self-Drawing Madhubani Folk Art",
+    "blurb": "Tranh dân gian viền đôi màu phẳng tự vẽ ra trên giấy thủ công, đối xứng quanh trục giữa.",
+    "blurbEn": "Double-outlined Madhubani folk motifs drawing themselves symmetrically on handmade paper.",
+    "category": "ads",
+    "genre": "nghệ thuật / thủ công",
+    "genreEn": "art / craft",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/082.webp",
+    "systemPrompt": "Visual Style #082: Tranh dân gian Madhubani tự vẽ (Self-Drawing Madhubani Folk Art).\nGenre: nghệ thuật / thủ công.\nRecommended rendering stack: svg, dom.\nCore visual direction: Tranh dân gian viền đôi màu phẳng tự vẽ ra trên giấy thủ công, đối xứng quanh trục giữa. (Double-outlined Madhubani folk motifs drawing themselves symmetrically on handmade paper.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 81
+  },
+  {
+    "styleCode": "083",
+    "name": "Vẽ màu trên nước ebru kéo kim",
+    "nameEn": "Ebru Water Marbling",
+    "blurb": "Nhìn từ trên khay nước rải đốm màu, kim kéo màu loang thành hoa, tờ giấy in lấy tranh.",
+    "blurbEn": "Overhead marbling tray where floating paint drops are combed into flowers and pressed onto paper.",
+    "category": "ads",
+    "genre": "spa / mỹ phẩm",
+    "genreEn": "spa / beauty",
+    "techniques": [
+      "webgl-shader",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/083.webp",
+    "systemPrompt": "Visual Style #083: Vẽ màu trên nước ebru kéo kim (Ebru Water Marbling).\nGenre: spa / mỹ phẩm.\nRecommended rendering stack: webgl-shader, dom.\nCore visual direction: Nhìn từ trên khay nước rải đốm màu, kim kéo màu loang thành hoa, tờ giấy in lấy tranh. (Overhead marbling tray where floating paint drops are combed into flowers and pressed onto paper.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 82
+  },
+  {
+    "styleCode": "084",
+    "name": "Bích hoạ Ai Cập dưới ánh đuốc",
+    "nameEn": "Torchlit Egyptian Fresco",
+    "blurb": "Bức tường bích hoạ cổ nứt ố dưới đuốc lập loè, nhân vật cắt giấy làm việc theo tầng.",
+    "blurbEn": "Cracked ancient stone mural under flickering torchlight with layered cutout figures at work.",
+    "category": "ads",
+    "genre": "du lịch / bảo tàng",
+    "genreEn": "travel / museum",
+    "techniques": [
+      "svg",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/084.webp",
+    "systemPrompt": "Visual Style #084: Bích hoạ Ai Cập dưới ánh đuốc (Torchlit Egyptian Fresco).\nGenre: du lịch / bảo tàng.\nRecommended rendering stack: svg, canvas2d, dom.\nCore visual direction: Bức tường bích hoạ cổ nứt ố dưới đuốc lập loè, nhân vật cắt giấy làm việc theo tầng. (Cracked ancient stone mural under flickering torchlight with layered cutout figures at work.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 83
+  },
+  {
+    "styleCode": "085",
+    "name": "Khung cửi dệt từng mũi vải",
+    "nameEn": "Loom Weaving Thread-by-Thread",
+    "blurb": "Khung cửi dệt từng hàng sợi, dải vải hoạ tiết ghép thành tấm rồi thành khăn trên ma-nơ-canh.",
+    "blurbEn": "Wooden loom weaving rows of pattern thread into silk fabric draped onto a mannequin.",
+    "category": "ads",
+    "genre": "dệt may / áo dài",
+    "genreEn": "textile / ao dai",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/085.webp",
+    "systemPrompt": "Visual Style #085: Khung cửi dệt từng mũi vải (Loom Weaving Thread-by-Thread).\nGenre: dệt may / áo dài.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Khung cửi dệt từng hàng sợi, dải vải hoạ tiết ghép thành tấm rồi thành khăn trên ma-nơ-canh. (Wooden loom weaving rows of pattern thread into silk fabric draped onto a mannequin.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 84
+  },
+  {
+    "styleCode": "086",
+    "name": "Tranh vector viền đậm dưới trăng",
+    "nameEn": "Bold-Outline Moonlit Vector",
+    "blurb": "Vector phẳng viền đen dày, sinh vật gỗ đổi từ xỉn sang rực rỡ bên bậu cửa sổ đêm trăng.",
+    "blurbEn": "Thick black-ink vector scene where a muted character turns vibrant by a moonlit window.",
+    "category": "faceless",
+    "genre": "tâm trạng / thay đổi",
+    "genreEn": "mood / transformation",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/086.webp",
+    "systemPrompt": "Visual Style #086: Tranh vector viền đậm dưới trăng (Bold-Outline Moonlit Vector).\nGenre: tâm trạng / thay đổi.\nRecommended rendering stack: svg, dom.\nCore visual direction: Vector phẳng viền đen dày, sinh vật gỗ đổi từ xỉn sang rực rỡ bên bậu cửa sổ đêm trăng. (Thick black-ink vector scene where a muted character turns vibrant by a moonlit window.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 85
+  },
+  {
+    "styleCode": "087",
+    "name": "Biển sơn tay fileteado",
+    "nameEn": "Hand-Painted Fileteado Sign",
+    "blurb": "Biển hiệu đen bóng sơn tay, dây lá cuộn vàng tự mọc, ruy băng chữ và huy hiệu sản phẩm.",
+    "blurbEn": "Glossy black sign with sprouting gold acanthus scrolls, ribbons, and product medallions.",
+    "category": "ads",
+    "genre": "tiệm bánh / cà phê",
+    "genreEn": "bakery / cafe",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/087.webp",
+    "systemPrompt": "Visual Style #087: Biển sơn tay fileteado (Hand-Painted Fileteado Sign).\nGenre: tiệm bánh / cà phê.\nRecommended rendering stack: svg, dom.\nCore visual direction: Biển hiệu đen bóng sơn tay, dây lá cuộn vàng tự mọc, ruy băng chữ và huy hiệu sản phẩm. (Glossy black sign with sprouting gold acanthus scrolls, ribbons, and product medallions.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 86
+  },
+  {
+    "styleCode": "088",
+    "name": "Poster Vị lai sáp màu chéo",
+    "nameEn": "Diagonal Pastel Futurist Poster",
+    "blurb": "Khối phẳng sáp màu theo trường phái Vị lai, bóng lặp tốc độ, chữ tượng thanh và tia nắng chéo.",
+    "blurbEn": "Futurist pastel planes with motion echoes, dynamic sound words, and diagonal sunbeams.",
+    "category": "ads",
+    "genre": "tốc độ / vận chuyển",
+    "genreEn": "speed / logistics",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/088.webp",
+    "systemPrompt": "Visual Style #088: Poster Vị lai sáp màu chéo (Diagonal Pastel Futurist Poster).\nGenre: tốc độ / vận chuyển.\nRecommended rendering stack: svg, dom.\nCore visual direction: Khối phẳng sáp màu theo trường phái Vị lai, bóng lặp tốc độ, chữ tượng thanh và tia nắng chéo. (Futurist pastel planes with motion echoes, dynamic sound words, and diagonal sunbeams.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 87
+  },
+  {
+    "styleCode": "089",
+    "name": "Tranh ấn tượng nét cọ sống",
+    "nameEn": "Living Impressionist Brushstrokes",
+    "blurb": "Cảnh hiên quán ven sông vẽ toàn bằng nét cọ ấn tượng rung liên tục, bóng tím, nước lấp lánh.",
+    "blurbEn": "Riverside terrace painted entirely in shimmering impressionist strokes with violet shadows.",
+    "category": "ads",
+    "genre": "nghỉ dưỡng / ven sông",
+    "genreEn": "resort / riverside",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/089.webp",
+    "systemPrompt": "Visual Style #089: Tranh ấn tượng nét cọ sống (Living Impressionist Brushstrokes).\nGenre: nghỉ dưỡng / ven sông.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Cảnh hiên quán ven sông vẽ toàn bằng nét cọ ấn tượng rung liên tục, bóng tím, nước lấp lánh. (Riverside terrace painted entirely in shimmering impressionist strokes with violet shadows.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 88
+  },
+  {
+    "styleCode": "090",
+    "name": "Poster chicha neon cầu vồng",
+    "nameEn": "Rainbow Neon Chicha Poster",
+    "blurb": "Poster nền đen chữ khối dạ quang dải cầu vồng đập lên tường gạch, nảy theo nhịp và glitch.",
+    "blurbEn": "Black brick wall poster with glowing rainbow block lettering bouncing and glitching to the beat.",
+    "category": "ads",
+    "genre": "nhạc hội / tiệc tùng",
+    "genreEn": "music festival / party",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/090.webp",
+    "systemPrompt": "Visual Style #090: Poster chicha neon cầu vồng (Rainbow Neon Chicha Poster).\nGenre: nhạc hội / tiệc tùng.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Poster nền đen chữ khối dạ quang dải cầu vồng đập lên tường gạch, nảy theo nhịp và glitch. (Black brick wall poster with glowing rainbow block lettering bouncing and glitching to the beat.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 89
+  },
+  {
+    "styleCode": "091",
+    "name": "Tờ flash xăm bật sticker",
+    "nameEn": "Tattoo Flash Sticker Pop",
+    "blurb": "Tờ giấy hình xăm cổ điển dưới đèn treo, từng hình bứt ra thành sticker viền trắng rồi đáp về.",
+    "blurbEn": "Classic tattoo flash sheet under a hanging lamp where motifs peel off as white-bordered stickers.",
+    "category": "ads",
+    "genre": "phụ kiện / cá tính",
+    "genreEn": "accessories / edgy",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/091.webp",
+    "systemPrompt": "Visual Style #091: Tờ flash xăm bật sticker (Tattoo Flash Sticker Pop).\nGenre: phụ kiện / cá tính.\nRecommended rendering stack: svg, dom.\nCore visual direction: Tờ giấy hình xăm cổ điển dưới đèn treo, từng hình bứt ra thành sticker viền trắng rồi đáp về. (Classic tattoo flash sheet under a hanging lamp where motifs peel off as white-bordered stickers.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 90
+  },
+  {
+    "styleCode": "092",
+    "name": "Ảnh in cyanotype mép cọ",
+    "nameEn": "Brush-Edged Cyanotype Print",
+    "blurb": "Ảnh in đơn sắc xanh Phổ trên giấy màu nước mép quét cọ, đàn cá voi dưới tia nắng, chữ hiện như rửa ảnh.",
+    "blurbEn": "Prussian-blue monochrome cyanotype on watercolor paper with whales beneath underwater rays.",
+    "category": "faceless",
+    "genre": "đại dương / kỷ niệm",
+    "genreEn": "ocean / memories",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/092.webp",
+    "systemPrompt": "Visual Style #092: Ảnh in cyanotype mép cọ (Brush-Edged Cyanotype Print).\nGenre: đại dương / kỷ niệm.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Ảnh in đơn sắc xanh Phổ trên giấy màu nước mép quét cọ, đàn cá voi dưới tia nắng, chữ hiện như rửa ảnh. (Prussian-blue monochrome cyanotype on watercolor paper with whales beneath underwater rays.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 91
+  },
+  {
+    "styleCode": "093",
+    "name": "Gạch nhựa 3D stop-motion",
+    "nameEn": "3D Plastic Brick Stop-Motion",
+    "blurb": "Gạch nhựa bóng 3D tự bay vào khớp kiểu stop-motion macro, chữ ghép bằng nút tròn, bokeh nhiều màu.",
+    "blurbEn": "Glossy 3D plastic bricks snapping together in macro stop-motion with stud-built typography.",
+    "category": "ads",
+    "genre": "đồ chơi / lắp ghép",
+    "genreEn": "toys / modular",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/093.webp",
+    "systemPrompt": "Visual Style #093: Gạch nhựa 3D stop-motion (3D Plastic Brick Stop-Motion).\nGenre: đồ chơi / lắp ghép.\nRecommended rendering stack: three, dom.\nCore visual direction: Gạch nhựa bóng 3D tự bay vào khớp kiểu stop-motion macro, chữ ghép bằng nút tròn, bokeh nhiều màu. (Glossy 3D plastic bricks snapping together in macro stop-motion with stud-built typography.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 92
+  },
+  {
+    "styleCode": "094",
+    "name": "Gameplay 3D low-poly PS1",
+    "nameEn": "PS1 Low-Poly Retro Gameplay",
+    "blurb": "Khung game 3D low-poly vỡ điểm có HUD điểm số, nhân vật khối hộp, màn mở khoá vật phẩm trên bục neon.",
+    "blurbEn": "Vertex-snapped PS1-era game frame with score HUD, boxy hero, and a neon item unlock podium.",
+    "category": "ads",
+    "genre": "game / mở khoá ưu đãi",
+    "genreEn": "gaming / unlock offer",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/094.webp",
+    "systemPrompt": "Visual Style #094: Gameplay 3D low-poly PS1 (PS1 Low-Poly Retro Gameplay).\nGenre: game / mở khoá ưu đãi.\nRecommended rendering stack: three, dom.\nCore visual direction: Khung game 3D low-poly vỡ điểm có HUD điểm số, nhân vật khối hộp, màn mở khoá vật phẩm trên bục neon. (Vertex-snapped PS1-era game frame with score HUD, boxy hero, and a neon item unlock podium.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 93
+  },
+  {
+    "styleCode": "095",
+    "name": "Bìa tạp chí pulp halftone",
+    "nameEn": "Halftone Pulp Magazine Cover",
+    "blurb": "Bìa tạp chí kinh dị cũ in chấm halftone lệch màu, quái vật hoạt hình, con dấu đỏ đập xuống.",
+    "blurbEn": "Misregistered halftone retro pulp magazine cover with cartoon monster and slammed red stamp.",
+    "category": "ads",
+    "genre": "sự kiện / tin nóng",
+    "genreEn": "events / breaking news",
+    "techniques": [
+      "svg",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/095.webp",
+    "systemPrompt": "Visual Style #095: Bìa tạp chí pulp halftone (Halftone Pulp Magazine Cover).\nGenre: sự kiện / tin nóng.\nRecommended rendering stack: svg, canvas2d, dom.\nCore visual direction: Bìa tạp chí kinh dị cũ in chấm halftone lệch màu, quái vật hoạt hình, con dấu đỏ đập xuống. (Misregistered halftone retro pulp magazine cover with cartoon monster and slammed red stamp.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 94
+  },
+  {
+    "styleCode": "096",
+    "name": "Kim loại nóng chảy macro 3D",
+    "nameEn": "3D Macro Molten Gold Pour",
+    "blurb": "Cận cảnh 3D ấm: kim loại nóng chảy phát sáng rót vào khuôn, loé trắng, thành phẩm bóng gương xoay trên nền đen.",
+    "blurbEn": "Glowing molten metal pouring into a mold, flashing white, then revealing a mirror-polished piece.",
+    "category": "ads",
+    "genre": "trang sức / đồng hồ",
+    "genreEn": "jewelry / watches",
+    "techniques": [
+      "three",
+      "webgl-shader",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/096.webp",
+    "systemPrompt": "Visual Style #096: Kim loại nóng chảy macro 3D (3D Macro Molten Gold Pour).\nGenre: trang sức / đồng hồ.\nRecommended rendering stack: three, webgl-shader, dom.\nCore visual direction: Cận cảnh 3D ấm: kim loại nóng chảy phát sáng rót vào khuôn, loé trắng, thành phẩm bóng gương xoay trên nền đen. (Glowing molten metal pouring into a mold, flashing white, then revealing a mirror-polished piece.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 95
+  },
+  {
+    "styleCode": "097",
+    "name": "Anime cel đối kháng hoàng hôn",
+    "nameEn": "Sunset Cel-Animated Anime Clash",
+    "blurb": "Hoạt hình 2D cel kiểu anime đối kháng: đòn đánh lao vào camera, tia tốc độ, sóng xung kích, hoàng hôn.",
+    "blurbEn": "2D cel-shaded anime battle with impact frames, speed lines, shockwaves, and sunset sky.",
+    "category": "ads",
+    "genre": "hành động / giảm giá sốc",
+    "genreEn": "action / flash deal",
+    "techniques": [
+      "canvas2d",
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/097.webp",
+    "systemPrompt": "Visual Style #097: Anime cel đối kháng hoàng hôn (Sunset Cel-Animated Anime Clash).\nGenre: hành động / giảm giá sốc.\nRecommended rendering stack: canvas2d, svg, dom.\nCore visual direction: Hoạt hình 2D cel kiểu anime đối kháng: đòn đánh lao vào camera, tia tốc độ, sóng xung kích, hoàng hôn. (2D cel-shaded anime battle with impact frames, speed lines, shockwaves, and sunset sky.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 96
+  },
+  {
+    "styleCode": "098",
+    "name": "Bàn bài nhung đỏ in cổ",
+    "nameEn": "Red Velvet Tarot Table",
+    "blurb": "Ba lá bài in thạch bản cũ trên nền nhung đỏ cạnh ngọn nến, lá giữa lật phóng to, thẻ giấy kem kết.",
+    "blurbEn": "Three lithograph cards on red velvet beside a candle; center card flips and zooms to a cream badge.",
+    "category": "faceless",
+    "genre": "bói toán / bí mật",
+    "genreEn": "fortune / secrets",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/098.webp",
+    "systemPrompt": "Visual Style #098: Bàn bài nhung đỏ in cổ (Red Velvet Tarot Table).\nGenre: bói toán / bí mật.\nRecommended rendering stack: svg, dom.\nCore visual direction: Ba lá bài in thạch bản cũ trên nền nhung đỏ cạnh ngọn nến, lá giữa lật phóng to, thẻ giấy kem kết. (Three lithograph cards on red velvet beside a candle; center card flips and zooms to a cream badge.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 97
+  },
+  {
+    "styleCode": "099",
+    "name": "Bo mạch macro 3D phát sáng",
+    "nameEn": "Glowing 3D Macro Circuit Board",
+    "blurb": "Cận cảnh 3D bo mạch, tia điện nổ và dòng sáng cam lan theo đường mạch, máy đậy nắp và bật màn hình.",
+    "blurbEn": "Macro 3D PCB with electric arcs and orange pulses racing down traces before powering on a screen.",
+    "category": "ads",
+    "genre": "linh kiện / điện tử",
+    "genreEn": "hardware / electronics",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/099.webp",
+    "systemPrompt": "Visual Style #099: Bo mạch macro 3D phát sáng (Glowing 3D Macro Circuit Board).\nGenre: linh kiện / điện tử.\nRecommended rendering stack: three, dom.\nCore visual direction: Cận cảnh 3D bo mạch, tia điện nổ và dòng sáng cam lan theo đường mạch, máy đậy nắp và bật màn hình. (Macro 3D PCB with electric arcs and orange pulses racing down traces before powering on a screen.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 98
+  },
+  {
+    "styleCode": "100",
+    "name": "Đám mây điểm quét LiDAR",
+    "nameEn": "LiDAR Point Cloud Scan",
+    "blurb": "Đám mây điểm nhìn từ trên: vạch quét lướt qua, lớp phủ tan thành tia, lộ công trình bằng chấm xanh vàng.",
+    "blurbEn": "Top-down point cloud where a laser sweep dissolves textures into glowing blue-gold LiDAR dots.",
+    "category": "faceless",
+    "genre": "công nghệ / đo vẽ",
+    "genreEn": "tech / mapping",
+    "techniques": [
+      "three",
+      "webgl-shader",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/100.webp",
+    "systemPrompt": "Visual Style #100: Đám mây điểm quét LiDAR (LiDAR Point Cloud Scan).\nGenre: công nghệ / đo vẽ.\nRecommended rendering stack: three, webgl-shader, dom.\nCore visual direction: Đám mây điểm nhìn từ trên: vạch quét lướt qua, lớp phủ tan thành tia, lộ công trình bằng chấm xanh vàng. (Top-down point cloud where a laser sweep dissolves textures into glowing blue-gold LiDAR dots.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 99
+  },
+  {
+    "styleCode": "101",
+    "name": "Áp phích Art Nouveau in đá",
+    "nameEn": "Lithograph Art Nouveau Poster",
+    "blurb": "Áp phích Art Nouveau in thạch bản: nhân vật trong khung vòm có hào quang hoa văn, hoa lá bung ra rồi thu lại.",
+    "blurbEn": "Art Nouveau arch frame with ornamental halo and blooming vines framing the central figure.",
+    "category": "ads",
+    "genre": "mỹ phẩm / hoa lá",
+    "genreEn": "beauty / floral",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/101.webp",
+    "systemPrompt": "Visual Style #101: Áp phích Art Nouveau in đá (Lithograph Art Nouveau Poster).\nGenre: mỹ phẩm / hoa lá.\nRecommended rendering stack: svg, dom.\nCore visual direction: Áp phích Art Nouveau in thạch bản: nhân vật trong khung vòm có hào quang hoa văn, hoa lá bung ra rồi thu lại. (Art Nouveau arch frame with ornamental halo and blooming vines framing the central figure.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 100
+  },
+  {
+    "styleCode": "102",
+    "name": "Áp phích psychedelic tan chảy",
+    "nameEn": "Melting 60s Psychedelic Poster",
+    "blurb": "Áp phích ảo giác thập niên 60 màu chói: chữ méo sóng, cả khung tan chảy xoáy vào tâm thành nền paisley.",
+    "blurbEn": "Vivid 60s psychedelic waves warping typography until the frame swirls into a paisley vortex.",
+    "category": "ads",
+    "genre": "âm nhạc / nghệ thuật",
+    "genreEn": "music / art",
+    "techniques": [
+      "webgl-shader",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/102.webp",
+    "systemPrompt": "Visual Style #102: Áp phích psychedelic tan chảy (Melting 60s Psychedelic Poster).\nGenre: âm nhạc / nghệ thuật.\nRecommended rendering stack: webgl-shader, dom.\nCore visual direction: Áp phích ảo giác thập niên 60 màu chói: chữ méo sóng, cả khung tan chảy xoáy vào tâm thành nền paisley. (Vivid 60s psychedelic waves warping typography until the frame swirls into a paisley vortex.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 101
+  },
+  {
+    "styleCode": "103",
+    "name": "Vệt sáng phơi sáng dài",
+    "nameEn": "Long-Exposure LED Light Trails",
+    "blurb": "Phòng tối, bóng người mờ, đèn LED ở tay chân vẽ vệt neon phơi sáng rồi tự viết thành chữ sáng.",
+    "blurbEn": "Dark studio with motion-blurred dancer whose LED wrist/foot lights paint neon calligraphy.",
+    "category": "ads",
+    "genre": "thời trang đêm / flash",
+    "genreEn": "nightlife / flash",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/103.webp",
+    "systemPrompt": "Visual Style #103: Vệt sáng phơi sáng dài (Long-Exposure LED Light Trails).\nGenre: thời trang đêm / flash.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Phòng tối, bóng người mờ, đèn LED ở tay chân vẽ vệt neon phơi sáng rồi tự viết thành chữ sáng. (Dark studio with motion-blurred dancer whose LED wrist/foot lights paint neon calligraphy.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 102
+  },
+  {
+    "styleCode": "104",
+    "name": "Sơ đồ tuyến tàu vẽ ký tự",
+    "nameEn": "Metro Map Route Lettering",
+    "blurb": "Sơ đồ tuyến tàu điện phẳng: biểu tượng xe vẽ các tuyến màu qua ga, ghép thành một ký tự khổng lồ.",
+    "blurbEn": "Flat transit diagram where colored train lines snake across stations to form a giant glyph.",
+    "category": "ads",
+    "genre": "giao vận / hệ thống",
+    "genreEn": "transit / systems",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/104.webp",
+    "systemPrompt": "Visual Style #104: Sơ đồ tuyến tàu vẽ ký tự (Metro Map Route Lettering).\nGenre: giao vận / hệ thống.\nRecommended rendering stack: svg, dom.\nCore visual direction: Sơ đồ tuyến tàu điện phẳng: biểu tượng xe vẽ các tuyến màu qua ga, ghép thành một ký tự khổng lồ. (Flat transit diagram where colored train lines snake across stations to form a giant glyph.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 103
+  },
+  {
+    "styleCode": "105",
+    "name": "Biển LED 3D ảo giác góc phố",
+    "nameEn": "Corner 3D Anamorphic LED Billboard",
+    "blurb": "Biển LED 3D anamorphic ôm góc toà nhà đêm mưa: sản phẩm và mascot như lao ra khỏi màn hình.",
+    "blurbEn": "Rainy night corner building LED billboard where products and mascots pop straight out in 3D.",
+    "category": "ads",
+    "genre": "thương hiệu nổi bật",
+    "genreEn": "flagship branding",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/105.webp",
+    "systemPrompt": "Visual Style #105: Biển LED 3D ảo giác góc phố (Corner 3D Anamorphic LED Billboard).\nGenre: thương hiệu nổi bật.\nRecommended rendering stack: three, dom.\nCore visual direction: Biển LED 3D anamorphic ôm góc toà nhà đêm mưa: sản phẩm và mascot như lao ra khỏi màn hình. (Rainy night corner building LED billboard where products and mascots pop straight out in 3D.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 104
+  },
+  {
+    "styleCode": "106",
+    "name": "Dây cước trường véc-tơ",
+    "nameEn": "Vector Field Guitar Strings",
+    "blurb": "Dây đàn và đường sức vector dao động theo nhịp sóng âm và dữ liệu.",
+    "blurbEn": "Plucked strings and vector field lines vibrating in sync with audio waves and live data.",
+    "category": "multi-style",
+    "genre": "giải thích / âm nhạc / dữ liệu chuyển động",
+    "genreEn": "explainer / audio / motion data",
+    "techniques": [
+      "three",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/106.webp",
+    "systemPrompt": "Visual Style #106: Dây cước trường véc-tơ (Vector Field Guitar Strings).\nGenre: giải thích / âm nhạc / dữ liệu chuyển động.\nRecommended rendering stack: three, canvas2d, dom.\nCore visual direction: Dây đàn và đường sức vector dao động theo nhịp sóng âm và dữ liệu. (Plucked strings and vector field lines vibrating in sync with audio waves and live data.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 105
+  },
+  {
+    "styleCode": "107",
+    "name": "Hàng Trống khí tượng",
+    "nameEn": "Hang Trong Weather Forecast",
+    "blurb": "Bản đồ dự báo & mẹo theo mùa mang hoạ tiết nét khắc Hàng Trống truyền thống.",
+    "blurbEn": "Seasonal forecast and lifestyle tips styled after traditional Hang Trong woodcut engravings.",
+    "category": "viet-nam",
+    "genre": "bản tin / mẹo theo mùa / dự báo",
+    "genreEn": "bulletin / seasonal tips",
+    "techniques": [
+      "svg",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/107.webp",
+    "systemPrompt": "Visual Style #107: Hàng Trống khí tượng (Hang Trong Weather Forecast).\nGenre: bản tin / mẹo theo mùa / dự báo.\nRecommended rendering stack: svg, canvas2d, dom.\nCore visual direction: Bản đồ dự báo & mẹo theo mùa mang hoạ tiết nét khắc Hàng Trống truyền thống. (Seasonal forecast and lifestyle tips styled after traditional Hang Trong woodcut engravings.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 106
+  },
+  {
+    "styleCode": "108",
+    "name": "Tem thư khui hộp",
+    "nameEn": "Postage Stamp Unboxing",
+    "blurb": "Bưu phẩm tem thư cổ điển bóc hộp, so sánh giá bán & chốt ưu đãi.",
+    "blurbEn": "Vintage postage parcel unboxing comparing regular vs promo pricing cleanly.",
+    "category": "multi-style",
+    "genre": "khui hộp / chốt giá / so sánh mua sắm",
+    "genreEn": "unboxing / price comparison",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/108.webp",
+    "systemPrompt": "Visual Style #108: Tem thư khui hộp (Postage Stamp Unboxing).\nGenre: khui hộp / chốt giá / so sánh mua sắm.\nRecommended rendering stack: svg, dom.\nCore visual direction: Bưu phẩm tem thư cổ điển bóc hộp, so sánh giá bán & chốt ưu đãi. (Vintage postage parcel unboxing comparing regular vs promo pricing cleanly.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 107
+  },
+  {
+    "styleCode": "109",
+    "name": "Biểu đồ manga",
+    "nameEn": "Manga Chart Showdown",
+    "blurb": "Biểu đồ tăng giảm số liệu kết hợp khung truyện manga kịch tính.",
+    "blurbEn": "Rising and falling data charts framed inside dramatic manga action panels.",
+    "category": "multi-style",
+    "genre": "tài chính / số liệu tăng giảm / tin nóng",
+    "genreEn": "finance / charts / breaking",
+    "techniques": [
+      "svg",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/109.webp",
+    "systemPrompt": "Visual Style #109: Biểu đồ manga (Manga Chart Showdown).\nGenre: tài chính / số liệu tăng giảm / tin nóng.\nRecommended rendering stack: svg, canvas2d, dom.\nCore visual direction: Biểu đồ tăng giảm số liệu kết hợp khung truyện manga kịch tính. (Rising and falling data charts framed inside dramatic manga action panels.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 108
+  },
+  {
+    "styleCode": "110",
+    "name": "Rối nước đất sét",
+    "nameEn": "Clay Water Puppetry",
+    "blurb": "Sân khấu thuỷ đình đất sét 3D chuyển động gợn sóng nhẹ nhàng.",
+    "blurbEn": "3D clay water-puppet pavilion stage rippling smoothly with playful traditional charm.",
+    "category": "viet-nam",
+    "genre": "giải thích / văn hoá / mẹo đời sống",
+    "genreEn": "explainer / culture / life tips",
+    "techniques": [
+      "three",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/110.webp",
+    "systemPrompt": "Visual Style #110: Rối nước đất sét (Clay Water Puppetry).\nGenre: giải thích / văn hoá / mẹo đời sống.\nRecommended rendering stack: three, canvas2d, dom.\nCore visual direction: Sân khấu thuỷ đình đất sét 3D chuyển động gợn sóng nhẹ nhàng. (3D clay water-puppet pavilion stage rippling smoothly with playful traditional charm.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 109
+  },
+  {
+    "styleCode": "111",
+    "name": "Kính vạn hoa like",
+    "nameEn": "Milestone Kaleidoscope",
+    "blurb": "Hiệu ứng kính vạn hoa shader rực rỡ mừng cột mốc và con số lớn.",
+    "blurbEn": "Dazzling shader kaleidoscope celebrating major subscriber counts and big numbers.",
+    "category": "multi-style",
+    "genre": "mạng xã hội / cột mốc / con số lớn",
+    "genreEn": "social / milestones / big stats",
+    "techniques": [
+      "webgl-shader",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/111.webp",
+    "systemPrompt": "Visual Style #111: Kính vạn hoa like (Milestone Kaleidoscope).\nGenre: mạng xã hội / cột mốc / con số lớn.\nRecommended rendering stack: webgl-shader, canvas2d, dom.\nCore visual direction: Hiệu ứng kính vạn hoa shader rực rỡ mừng cột mốc và con số lớn. (Dazzling shader kaleidoscope celebrating major subscriber counts and big numbers.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 110
+  },
+  {
+    "styleCode": "112",
+    "name": "Sơn mài glitch",
+    "nameEn": "Gold-Leaf Lacquer Glitch",
+    "blurb": "Chất liệu sơn mài son thếp vàng hoà trộn glitch kỹ thuật số sắc nét.",
+    "blurbEn": "Crimson and gold-leaf lacquerware blended seamlessly with crisp digital glitch cuts.",
+    "category": "viet-nam",
+    "genre": "giải thích / giá trị / thủ công",
+    "genreEn": "explainer / value / craft",
+    "techniques": [
+      "webgl-shader",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/112.webp",
+    "systemPrompt": "Visual Style #112: Sơn mài glitch (Gold-Leaf Lacquer Glitch).\nGenre: giải thích / giá trị / thủ công.\nRecommended rendering stack: webgl-shader, canvas2d, dom.\nCore visual direction: Chất liệu sơn mài son thếp vàng hoà trộn glitch kỹ thuật số sắc nét. (Crimson and gold-leaf lacquerware blended seamlessly with crisp digital glitch cuts.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 111
+  },
+  {
+    "styleCode": "113",
+    "name": "Con dấu tiếp vận",
+    "nameEn": "Relay Stamp Checklist",
+    "blurb": "Dãy checklist từng bước đóng dấu đỏ xác nhận hoàn thành gọn gàng.",
+    "blurbEn": "Step-by-step checklist stamped cleanly with bold red approval seals.",
+    "category": "multi-style",
+    "genre": "quy trình / checklist / tiến độ",
+    "genreEn": "workflow / checklist / progress",
+    "techniques": [
+      "svg",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/113.webp",
+    "systemPrompt": "Visual Style #113: Con dấu tiếp vận (Relay Stamp Checklist).\nGenre: quy trình / checklist / tiến độ.\nRecommended rendering stack: svg, canvas2d, dom.\nCore visual direction: Dãy checklist từng bước đóng dấu đỏ xác nhận hoàn thành gọn gàng. (Step-by-step checklist stamped cleanly with bold red approval seals.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 112
+  },
+  {
+    "styleCode": "114",
+    "name": "Tre zoetrope quét mã",
+    "nameEn": "Bamboo Zoetrope Lantern",
+    "blurb": "Lồng đèn tre zoetrope quay vòng mở ra từng bước quy trình thủ công.",
+    "blurbEn": "Spinning bamboo zoetrope lantern revealing each step of a process frame-by-frame.",
+    "category": "viet-nam",
+    "genre": "quy trình / thủ công / giáo dục",
+    "genreEn": "workflow / craft / education",
+    "techniques": [
+      "three",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/114.webp",
+    "systemPrompt": "Visual Style #114: Tre zoetrope quét mã (Bamboo Zoetrope Lantern).\nGenre: quy trình / thủ công / giáo dục.\nRecommended rendering stack: three, canvas2d, dom.\nCore visual direction: Lồng đèn tre zoetrope quay vòng mở ra từng bước quy trình thủ công. (Spinning bamboo zoetrope lantern revealing each step of a process frame-by-frame.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 113
+  },
+  {
+    "styleCode": "115",
+    "name": "Màn kim sonar",
+    "nameEn": "Sonar Radar Sweep",
+    "blurb": "Màn radar sonar quét tia phát hiện ẩn số và điểm nhấn bất ngờ.",
+    "blurbEn": "Glowing radar needle sweeping across the dark dial to ping hidden numbers and insights.",
+    "category": "multi-style",
+    "genre": "khám phá / câu đố / phát hiện con số",
+    "genreEn": "discovery / quiz / reveal",
+    "techniques": [
+      "webgl-shader",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/115.webp",
+    "systemPrompt": "Visual Style #115: Màn kim sonar (Sonar Radar Sweep).\nGenre: khám phá / câu đố / phát hiện con số.\nRecommended rendering stack: webgl-shader, canvas2d, dom.\nCore visual direction: Màn radar sonar quét tia phát hiện ẩn số và điểm nhấn bất ngờ. (Glowing radar needle sweeping across the dark dial to ping hidden numbers and insights.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 114
+  },
+  {
+    "styleCode": "116",
+    "name": "Giấy dó điện tim",
+    "nameEn": "Do Paper Heartbeat Pulse",
+    "blurb": "Nhịp sóng điện tim chạy mượt trên nền giấy dó mộc mạc.",
+    "blurbEn": "Smooth ECG waveform pulsing warmly across textured traditional Do paper.",
+    "category": "viet-nam",
+    "genre": "sức khỏe phổ thông / nhịp sống / tài chính cá nhân",
+    "genreEn": "wellness / lifestyle / personal finance",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/116.webp",
+    "systemPrompt": "Visual Style #116: Giấy dó điện tim (Do Paper Heartbeat Pulse).\nGenre: sức khỏe phổ thông / nhịp sống / tài chính cá nhân.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Nhịp sóng điện tim chạy mượt trên nền giấy dó mộc mạc. (Smooth ECG waveform pulsing warmly across textured traditional Do paper.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 115
+  },
+  {
+    "styleCode": "117",
+    "name": "Diều tre khí động truyện dọc",
+    "nameEn": "Vertical Flute Kite Journey",
+    "blurb": "Cánh diều sáo bay trên nền mây dẫn dắt hành trình theo chiều dọc.",
+    "blurbEn": "Traditional bamboo flute kite soaring vertically through layered clouds.",
+    "category": "viet-nam",
+    "genre": "khoa học thiếu nhi / mẹo học / hành trình",
+    "genreEn": "kids science / study tips / journey",
+    "techniques": [
+      "svg",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/117.webp",
+    "systemPrompt": "Visual Style #117: Diều tre khí động truyện dọc (Vertical Flute Kite Journey).\nGenre: khoa học thiếu nhi / mẹo học / hành trình.\nRecommended rendering stack: svg, canvas2d, dom.\nCore visual direction: Cánh diều sáo bay trên nền mây dẫn dắt hành trình theo chiều dọc. (Traditional bamboo flute kite soaring vertically through layered clouds.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 116
+  },
+  {
+    "styleCode": "118",
+    "name": "Bể cá bảng tính",
+    "nameEn": "Spreadsheet Aquarium",
+    "blurb": "Số liệu bảng tính bơi nổi trực quan trong bể kính so sánh chi phí.",
+    "blurbEn": "Spreadsheet figures floating inside a glass aquarium for visual cost comparisons.",
+    "category": "multi-style",
+    "genre": "tài chính cá nhân / so sánh số liệu",
+    "genreEn": "personal finance / cost comparison",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/118.webp",
+    "systemPrompt": "Visual Style #118: Bể cá bảng tính (Spreadsheet Aquarium).\nGenre: tài chính cá nhân / so sánh số liệu.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Số liệu bảng tính bơi nổi trực quan trong bể kính so sánh chi phí. (Spreadsheet figures floating inside a glass aquarium for visual cost comparisons.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 117
+  },
+  {
+    "styleCode": "119",
+    "name": "Tin nhắn bảng đất sét",
+    "nameEn": "3D Clay Tablet Memos",
+    "blurb": "Tin nhắn công sở khắc nổi trên phiến đất sét 3D hài hước.",
+    "blurbEn": "Humorous office messages carved into 3D clay tablets.",
+    "category": "multi-style",
+    "genre": "giao tiếp công sở / mẹo ứng xử / tài chính cá nhân",
+    "genreEn": "workplace tips / personal finance",
+    "techniques": [
+      "three",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/119.webp",
+    "systemPrompt": "Visual Style #119: Tin nhắn bảng đất sét (3D Clay Tablet Memos).\nGenre: giao tiếp công sở / mẹo ứng xử / tài chính cá nhân.\nRecommended rendering stack: three, canvas2d, dom.\nCore visual direction: Tin nhắn công sở khắc nổi trên phiến đất sét 3D hài hước. (Humorous office messages carved into 3D clay tablets.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 118
+  },
+  {
+    "styleCode": "120",
+    "name": "Vở ô li sống dậy",
+    "nameEn": "Living Grid Notebook",
+    "blurb": "Trang vở ô li học sinh, nét bút mực tím tự viết bật sáng kiến thức.",
+    "blurbEn": "Student grid notebook where purple fountain-pen notes write and highlight themselves.",
+    "category": "viet-nam",
+    "genre": "mẹo học / mẹo tiền / giáo dục",
+    "genreEn": "study hacks / money tips / education",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/120.webp",
+    "systemPrompt": "Visual Style #120: Vở ô li sống dậy (Living Grid Notebook).\nGenre: mẹo học / mẹo tiền / giáo dục.\nRecommended rendering stack: svg, dom.\nCore visual direction: Trang vở ô li học sinh, nét bút mực tím tự viết bật sáng kiến thức. (Student grid notebook where purple fountain-pen notes write and highlight themselves.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 119
+  },
+  {
+    "styleCode": "121",
+    "name": "Pháp lam dự báo",
+    "nameEn": "Hue Royal Enamel Forecast",
+    "blurb": "Hoạ tiết men pháp lam cung đình Huế kết hợp bảng lịch & dự báo.",
+    "blurbEn": "Imperial Hue Phap Lam enamel patterns paired with event calendars and forecasts.",
+    "category": "viet-nam",
+    "genre": "dự báo / lịch sự kiện / tài chính cá nhân",
+    "genreEn": "forecast / calendar / personal finance",
+    "techniques": [
+      "webgl-shader",
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/121.webp",
+    "systemPrompt": "Visual Style #121: Pháp lam dự báo (Hue Royal Enamel Forecast).\nGenre: dự báo / lịch sự kiện / tài chính cá nhân.\nRecommended rendering stack: webgl-shader, svg, dom.\nCore visual direction: Hoạ tiết men pháp lam cung đình Huế kết hợp bảng lịch & dự báo. (Imperial Hue Phap Lam enamel patterns paired with event calendars and forecasts.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 120
+  },
+  {
+    "styleCode": "122",
+    "name": "Vá áo jean",
+    "nameEn": "Denim Patch Reveal",
+    "blurb": "Đường chỉ khâu nổi trên nền vải denim bóc lớp hé lộ ưu đãi.",
+    "blurbEn": "Stitched denim patches peeling back layer by layer to uncover a hidden offer.",
+    "category": "multi-style",
+    "genre": "tái chế / thời trang / tài chính cá nhân / hé lộ",
+    "genreEn": "upcycling / fashion / promo reveal",
+    "techniques": [
+      "three",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/122.webp",
+    "systemPrompt": "Visual Style #122: Vá áo jean (Denim Patch Reveal).\nGenre: tái chế / thời trang / tài chính cá nhân / hé lộ.\nRecommended rendering stack: three, canvas2d, dom.\nCore visual direction: Đường chỉ khâu nổi trên nền vải denim bóc lớp hé lộ ưu đãi. (Stitched denim patches peeling back layer by layer to uncover a hidden offer.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 121
+  },
+  {
+    "styleCode": "123",
+    "name": "Khuôn bánh in chữ",
+    "nameEn": "Carved Mooncake Mold Type",
+    "blurb": "Khuôn gỗ in bánh dập nổi chữ chúc mừng & thông điệp mùa lễ.",
+    "blurbEn": "Wooden pastry mold stamping celebratory wishes and festive greetings in 3D relief.",
+    "category": "viet-nam",
+    "genre": "mùa lễ / quà tặng / thông điệp ngắn / tài chính cá nhân",
+    "genreEn": "holidays / gifting / short message",
+    "techniques": [
+      "three",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/123.webp",
+    "systemPrompt": "Visual Style #123: Khuôn bánh in chữ (Carved Mooncake Mold Type).\nGenre: mùa lễ / quà tặng / thông điệp ngắn / tài chính cá nhân.\nRecommended rendering stack: three, canvas2d, dom.\nCore visual direction: Khuôn gỗ in bánh dập nổi chữ chúc mừng & thông điệp mùa lễ. (Wooden pastry mold stamping celebratory wishes and festive greetings in 3D relief.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 122
+  },
+  {
+    "styleCode": "124",
+    "name": "Mực tàu tỉ số",
+    "nameEn": "Calligraphy Ink Scoreboard",
+    "blurb": "Nét mực tàu thư pháp đối đầu so kè tỉ số hai lựa chọn.",
+    "blurbEn": "Bold sumi ink brushstrokes clashing head-to-head to compare two choices.",
+    "category": "multi-style",
+    "genre": "so kè / thể thao / tài chính cá nhân",
+    "genreEn": "versus / sports / personal finance",
+    "techniques": [
+      "canvas2d",
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/124.webp",
+    "systemPrompt": "Visual Style #124: Mực tàu tỉ số (Calligraphy Ink Scoreboard).\nGenre: so kè / thể thao / tài chính cá nhân.\nRecommended rendering stack: canvas2d, svg, dom.\nCore visual direction: Nét mực tàu thư pháp đối đầu so kè tỉ số hai lựa chọn. (Bold sumi ink brushstrokes clashing head-to-head to compare two choices.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 123
+  },
+  {
+    "styleCode": "125",
+    "name": "Gốm lam Bát Tràng lỏng",
+    "nameEn": "Flowing Bat Trang Cobalt Glaze",
+    "blurb": "Men lam Bát Tràng hoà tan uyển chuyển làm nổi bật thông điệp tinh tế.",
+    "blurbEn": "Fluid Bat Trang cobalt-blue ceramic glaze swirling gently around serene messages.",
+    "category": "viet-nam",
+    "genre": "thủ công / văn hoá / thông điệp nhẹ nhàng / tài chính cá nhân",
+    "genreEn": "craft / culture / calm message",
+    "techniques": [
+      "webgl-shader",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/125.webp",
+    "systemPrompt": "Visual Style #125: Gốm lam Bát Tràng lỏng (Flowing Bat Trang Cobalt Glaze).\nGenre: thủ công / văn hoá / thông điệp nhẹ nhàng / tài chính cá nhân.\nRecommended rendering stack: webgl-shader, canvas2d, dom.\nCore visual direction: Men lam Bát Tràng hoà tan uyển chuyển làm nổi bật thông điệp tinh tế. (Fluid Bat Trang cobalt-blue ceramic glaze swirling gently around serene messages.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 124
+  },
+  {
+    "styleCode": "126",
+    "name": "Trống đồng mưa đạn",
+    "nameEn": "Dong Son Bronze Drum Countdown",
+    "blurb": "Hoạ tiết chim Lạc trống đồng Đông Sơn kết hợp nhịp đếm ngược dồn dập.",
+    "blurbEn": "Dong Son bronze drum Lac bird motifs pulsing with an urgent countdown timer.",
+    "category": "viet-nam",
+    "genre": "thử thách / đếm ngược / cảnh báo nhanh",
+    "genreEn": "challenge / countdown / quick alert",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/126.webp",
+    "systemPrompt": "Visual Style #126: Trống đồng mưa đạn (Dong Son Bronze Drum Countdown).\nGenre: thử thách / đếm ngược / cảnh báo nhanh.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Hoạ tiết chim Lạc trống đồng Đông Sơn kết hợp nhịp đếm ngược dồn dập. (Dong Son bronze drum Lac bird motifs pulsing with an urgent countdown timer.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 125
+  },
+  {
+    "styleCode": "127",
+    "name": "Đông Hồ có thanh máu",
+    "nameEn": "Dong Ho Folk Print with HP Bar",
+    "blurb": "Nhân vật tranh Đông Hồ gắn thanh HP vượt thử thách mẹo tiết kiệm.",
+    "blurbEn": "Classic Dong Ho folk characters sporting RPG health bars through money-saving quests.",
+    "category": "viet-nam",
+    "genre": "mẹo tiết kiệm / thử thách theo nhiệm vụ",
+    "genreEn": "saving tips / quest challenge",
+    "techniques": [
+      "svg",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/127.webp",
+    "systemPrompt": "Visual Style #127: Đông Hồ có thanh máu (Dong Ho Folk Print with HP Bar).\nGenre: mẹo tiết kiệm / thử thách theo nhiệm vụ.\nRecommended rendering stack: svg, canvas2d, dom.\nCore visual direction: Nhân vật tranh Đông Hồ gắn thanh HP vượt thử thách mẹo tiết kiệm. (Classic Dong Ho folk characters sporting RPG health bars through money-saving quests.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 126
+  },
+  {
+    "styleCode": "128",
+    "name": "Bảng điện chứng khoán thơ",
+    "nameEn": "Poetic Stock Ticker LED",
+    "blurb": "Dòng chữ LED bảng điện chạy kèm thơ ca tài chính dí dỏm.",
+    "blurbEn": "Scrolling LED market ticker paired with witty rhyming financial wisdom.",
+    "category": "viet-nam",
+    "genre": "trích dẫn / câu thơ tài chính",
+    "genreEn": "quotes / witty finance verse",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/128.webp",
+    "systemPrompt": "Visual Style #128: Bảng điện chứng khoán thơ (Poetic Stock Ticker LED).\nGenre: trích dẫn / câu thơ tài chính.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Dòng chữ LED bảng điện chạy kèm thơ ca tài chính dí dỏm. (Scrolling LED market ticker paired with witty rhyming financial wisdom.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 127
+  },
+  {
+    "styleCode": "129",
+    "name": "Đèn kéo quân",
+    "nameEn": "Rotating Lantern Timetable",
+    "blurb": "Bóng đèn kéo quân xoay vòng kể chuyện chi tiêu theo từng khung giờ.",
+    "blurbEn": "Spinning shadow lantern narrating daily spending habits hour by hour.",
+    "category": "viet-nam",
+    "genre": "kể chuyện chi tiêu theo vòng thời gian",
+    "genreEn": "time-of-day spending story",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/129.webp",
+    "systemPrompt": "Visual Style #129: Đèn kéo quân (Rotating Lantern Timetable).\nGenre: kể chuyện chi tiêu theo vòng thời gian.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Bóng đèn kéo quân xoay vòng kể chuyện chi tiêu theo từng khung giờ. (Spinning shadow lantern narrating daily spending habits hour by hour.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 128
+  },
+  {
+    "styleCode": "130",
+    "name": "Phông chiếu sau truy đuổi",
+    "nameEn": "Rear-Projection Chase",
+    "blurb": "Hiệu ứng phông chiếu phim cổ chạy nhanh phía sau hành trình giao hàng.",
+    "blurbEn": "Classic rear-projection film backdrop racing behind a fast delivery journey.",
+    "category": "multi-style",
+    "genre": "giao hàng / hành trình / đổi nhanh",
+    "genreEn": "delivery / journey / fast swap",
+    "techniques": [
+      "svg",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/130.webp",
+    "systemPrompt": "Visual Style #130: Phông chiếu sau truy đuổi (Rear-Projection Chase).\nGenre: giao hàng / hành trình / đổi nhanh.\nRecommended rendering stack: svg, canvas2d, dom.\nCore visual direction: Hiệu ứng phông chiếu phim cổ chạy nhanh phía sau hành trình giao hàng. (Classic rear-projection film backdrop racing behind a fast delivery journey.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 129
+  },
+  {
+    "styleCode": "131",
+    "name": "Khảm vàng emoji",
+    "nameEn": "Gold Mosaic Emoji",
+    "blurb": "Biểu tượng cảm xúc ghép khảm ánh kim lấp lánh tâm lý mạng xã hội.",
+    "blurbEn": "Glittering gold mosaic tiles forming expressive emojis about social media habits.",
+    "category": "multi-style",
+    "genre": "tâm lý mạng xã hội / thói quen",
+    "genreEn": "social psychology / habits",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/131.webp",
+    "systemPrompt": "Visual Style #131: Khảm vàng emoji (Gold Mosaic Emoji).\nGenre: tâm lý mạng xã hội / thói quen.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Biểu tượng cảm xúc ghép khảm ánh kim lấp lánh tâm lý mạng xã hội. (Glittering gold mosaic tiles forming expressive emojis about social media habits.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 130
+  },
+  {
+    "styleCode": "132",
+    "name": "Phấn vỉa hè 3D",
+    "nameEn": "3D Sidewalk Chalk Charts",
+    "blurb": "Biểu đồ & mũi tên phấn màu vẽ nổi 3D trên nền mặt đường nhựa.",
+    "blurbEn": "3D pastel chalk arrows and growth charts drawn across textured asphalt.",
+    "category": "multi-style",
+    "genre": "video giải thích / số liệu tăng trưởng",
+    "genreEn": "explainer / growth metrics",
+    "techniques": [
+      "three",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/132.webp",
+    "systemPrompt": "Visual Style #132: Phấn vỉa hè 3D (3D Sidewalk Chalk Charts).\nGenre: video giải thích / số liệu tăng trưởng.\nRecommended rendering stack: three, canvas2d, dom.\nCore visual direction: Biểu đồ & mũi tên phấn màu vẽ nổi 3D trên nền mặt đường nhựa. (3D pastel chalk arrows and growth charts drawn across textured asphalt.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 131
+  },
+  {
+    "styleCode": "133",
+    "name": "Nét nhòe dây chuyền",
+    "nameEn": "Motion-Blur Assembly Line",
+    "blurb": "Dây chuyền tốc độ mờ nhòe nhấn mạnh hiệu suất xử lý nhanh.",
+    "blurbEn": "High-speed conveyor streaks emphasizing rapid processing and efficiency.",
+    "category": "multi-style",
+    "genre": "tốc độ / quy trình / năng suất",
+    "genreEn": "speed / workflow / productivity",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/133.webp",
+    "systemPrompt": "Visual Style #133: Nét nhòe dây chuyền (Motion-Blur Assembly Line).\nGenre: tốc độ / quy trình / năng suất.\nRecommended rendering stack: svg, dom.\nCore visual direction: Dây chuyền tốc độ mờ nhòe nhấn mạnh hiệu suất xử lý nhanh. (High-speed conveyor streaks emphasizing rapid processing and efficiency.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 132
+  },
+  {
+    "styleCode": "134",
+    "name": "Tò he 3D",
+    "nameEn": "3D To He Dough Figurines",
+    "blurb": "Nhân vật tò he bột nặn rực rỡ uốn nắn thành quả đáng yêu.",
+    "blurbEn": "Colorful sculpted To He rice-dough characters shaping into adorable results.",
+    "category": "viet-nam",
+    "genre": "mẹo nhanh / làm ra thành quả",
+    "genreEn": "quick hacks / tangible results",
+    "techniques": [
+      "three",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/134.webp",
+    "systemPrompt": "Visual Style #134: Tò he 3D (3D To He Dough Figurines).\nGenre: mẹo nhanh / làm ra thành quả.\nRecommended rendering stack: three, canvas2d, dom.\nCore visual direction: Nhân vật tò he bột nặn rực rỡ uốn nắn thành quả đáng yêu. (Colorful sculpted To He rice-dough characters shaping into adorable results.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 133
+  },
+  {
+    "styleCode": "135",
+    "name": "Mực từ mê cung",
+    "nameEn": "Ferrofluid Maze",
+    "blurb": "Hạt mực từ tính ferrofluid dẫn đường qua mê cung bảo mật.",
+    "blurbEn": "Magnetic ferrofluid droplets navigating a sleek security labyrinth.",
+    "category": "multi-style",
+    "genre": "khám phá / chọn đường / bảo mật",
+    "genreEn": "explore / pathfinding / security",
+    "techniques": [
+      "webgl-shader",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/135.webp",
+    "systemPrompt": "Visual Style #135: Mực từ mê cung (Ferrofluid Maze).\nGenre: khám phá / chọn đường / bảo mật.\nRecommended rendering stack: webgl-shader, canvas2d, dom.\nCore visual direction: Hạt mực từ tính ferrofluid dẫn đường qua mê cung bảo mật. (Magnetic ferrofluid droplets navigating a sleek security labyrinth.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 134
+  },
+  {
+    "styleCode": "136",
+    "name": "Sticker bom tin nóng",
+    "nameEn": "Breaking News Sticker Pop",
+    "blurb": "Sticker tin nóng nổ tung rực rỡ kể chuyện đời thường vui nhộn.",
+    "blurbEn": "Bursting news stickers narrating relatable everyday money stories.",
+    "category": "multi-style",
+    "genre": "tin nhanh / mẹo / chuyện tiền bạc đời thường",
+    "genreEn": "quick news / everyday money tips",
+    "techniques": [
+      "dom",
+      "svg"
+    ],
+    "thumbnailUrl": "/scene-templates/136.webp",
+    "systemPrompt": "Visual Style #136: Sticker bom tin nóng (Breaking News Sticker Pop).\nGenre: tin nhanh / mẹo / chuyện tiền bạc đời thường.\nRecommended rendering stack: dom, svg.\nCore visual direction: Sticker tin nóng nổ tung rực rỡ kể chuyện đời thường vui nhộn. (Bursting news stickers narrating relatable everyday money stories.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 135
+  },
+  {
+    "styleCode": "137",
+    "name": "Búp bê giấy thay đồ",
+    "nameEn": "Paper Doll Wardrobe Picker",
+    "blurb": "Búp bê giấy cắt ướm trang phục & phụ kiện cho danh sách lựa chọn.",
+    "blurbEn": "Cutout paper doll trying on outfits and accessories for smart shopping picks.",
+    "category": "multi-style",
+    "genre": "phong cách sống / mua sắm thông minh / danh sách lựa chọn",
+    "genreEn": "lifestyle / smart shopping / checklist",
+    "techniques": [
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/137.webp",
+    "systemPrompt": "Visual Style #137: Búp bê giấy thay đồ (Paper Doll Wardrobe Picker).\nGenre: phong cách sống / mua sắm thông minh / danh sách lựa chọn.\nRecommended rendering stack: svg, dom.\nCore visual direction: Búp bê giấy cắt ướm trang phục & phụ kiện cho danh sách lựa chọn. (Cutout paper doll trying on outfits and accessories for smart shopping picks.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 136
+  },
+  {
+    "styleCode": "138",
+    "name": "Khung thoại phổ âm",
+    "nameEn": "Spectrum Dialogue Frame",
+    "blurb": "Sóng phổ âm nhảy theo nhịp trích dẫn podcast và câu hỏi ngắn.",
+    "blurbEn": "Audio spectrum bars bouncing to podcast snippets and quick Q&A quotes.",
+    "category": "multi-style",
+    "genre": "câu hỏi ngắn / trích dẫn / podcast / giải thích",
+    "genreEn": "short Q&A / quotes / podcast",
+    "techniques": [
+      "canvas2d",
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/138.webp",
+    "systemPrompt": "Visual Style #138: Khung thoại phổ âm (Spectrum Dialogue Frame).\nGenre: câu hỏi ngắn / trích dẫn / podcast / giải thích.\nRecommended rendering stack: canvas2d, svg, dom.\nCore visual direction: Sóng phổ âm nhảy theo nhịp trích dẫn podcast và câu hỏi ngắn. (Audio spectrum bars bouncing to podcast snippets and quick Q&A quotes.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 137
+  },
+  {
+    "styleCode": "139",
+    "name": "Bọc khí phân tử",
+    "nameEn": "Molecular Bubble Domino",
+    "blurb": "Hạt phân tử phát sáng liên kết hiệu ứng domino thành tích.",
+    "blurbEn": "Glowing molecular spheres triggering a luminous domino chain of achievements.",
+    "category": "multi-style",
+    "genre": "hiệu ứng dây chuyền / thành tích / khoa học vui",
+    "genreEn": "chain reaction / milestones / fun science",
+    "techniques": [
+      "three",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/139.webp",
+    "systemPrompt": "Visual Style #139: Bọc khí phân tử (Molecular Bubble Domino).\nGenre: hiệu ứng dây chuyền / thành tích / khoa học vui.\nRecommended rendering stack: three, canvas2d, dom.\nCore visual direction: Hạt phân tử phát sáng liên kết hiệu ứng domino thành tích. (Glowing molecular spheres triggering a luminous domino chain of achievements.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 138
+  },
+  {
+    "styleCode": "140",
+    "name": "Kẻ biển Sài Gòn",
+    "nameEn": "Vintage Saigon Hand-Painted Sign",
+    "blurb": "Phong cách vẽ tay biển hiệu Sài Gòn xưa gần gũi, dễ đọc.",
+    "blurbEn": "Nostalgic hand-lettered Saigon shop signage, warm, crisp, and instantly readable.",
+    "category": "viet-nam",
+    "genre": "chuyện đời thường / kinh doanh nhỏ / mẹo",
+    "genreEn": "everyday stories / small biz / tips",
+    "techniques": [
+      "svg",
+      "canvas2d"
+    ],
+    "thumbnailUrl": "/scene-templates/140.webp",
+    "systemPrompt": "Visual Style #140: Kẻ biển Sài Gòn (Vintage Saigon Hand-Painted Sign).\nGenre: chuyện đời thường / kinh doanh nhỏ / mẹo.\nRecommended rendering stack: svg, canvas2d.\nCore visual direction: Phong cách vẽ tay biển hiệu Sài Gòn xưa gần gũi, dễ đọc. (Nostalgic hand-lettered Saigon shop signage, warm, crisp, and instantly readable.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 139
+  },
+  {
+    "styleCode": "141",
+    "name": "Tranh kính cắt lớp",
+    "nameEn": "Layered Glass Cutaway",
+    "blurb": "Nhiều lớp kính trong suốt bóc tách từng tầng chi phí & cấu tạo.",
+    "blurbEn": "Transparent glass panes separating layer-by-layer to break down costs or anatomy.",
+    "category": "multi-style",
+    "genre": "giải thích \"bên trong\" / cấu tạo / bóc tách chi phí",
+    "genreEn": "inside look / breakdown / cost layers",
+    "techniques": [
+      "webgl-shader",
+      "svg",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/141.webp",
+    "systemPrompt": "Visual Style #141: Tranh kính cắt lớp (Layered Glass Cutaway).\nGenre: giải thích \"bên trong\" / cấu tạo / bóc tách chi phí.\nRecommended rendering stack: webgl-shader, svg, dom.\nCore visual direction: Nhiều lớp kính trong suốt bóc tách từng tầng chi phí & cấu tạo. (Transparent glass panes separating layer-by-layer to break down costs or anatomy.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 140
+  },
+  {
+    "styleCode": "142",
+    "name": "Thêu chữ thập pixel",
+    "nameEn": "Pixel Cross-Stitch Embroidery",
+    "blurb": "Đường kim mũi thêu chữ thập từng ô tích luỹ thành bức tranh lớn.",
+    "blurbEn": "Cross-stitch needlework filling pixel-by-pixel into a grand completed tapestry.",
+    "category": "multi-style",
+    "genre": "mẹo tiết kiệm / tích luỹ dần / thói quen nhỏ",
+    "genreEn": "saving habits / gradual progress",
+    "techniques": [
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/142.webp",
+    "systemPrompt": "Visual Style #142: Thêu chữ thập pixel (Pixel Cross-Stitch Embroidery).\nGenre: mẹo tiết kiệm / tích luỹ dần / thói quen nhỏ.\nRecommended rendering stack: canvas2d, dom.\nCore visual direction: Đường kim mũi thêu chữ thập từng ô tích luỹ thành bức tranh lớn. (Cross-stitch needlework filling pixel-by-pixel into a grand completed tapestry.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 141
+  },
+  {
+    "styleCode": "143",
+    "name": "Bốn khung địa chấn",
+    "nameEn": "Four-Panel Quake Grid",
+    "blurb": "Bốn khung hình chia lưới rung chấn hài hước chuỗi nguyên nhân.",
+    "blurbEn": "Four-panel comic grid shaking humorously through a four-step chain reaction.",
+    "category": "multi-style",
+    "genre": "hài ngắn / chuỗi nguyên nhân / bốn bước",
+    "genreEn": "short comedy / cause & effect",
+    "techniques": [
+      "svg",
+      "canvas2d",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/143.webp",
+    "systemPrompt": "Visual Style #143: Bốn khung địa chấn (Four-Panel Quake Grid).\nGenre: hài ngắn / chuỗi nguyên nhân / bốn bước.\nRecommended rendering stack: svg, canvas2d, dom.\nCore visual direction: Bốn khung hình chia lưới rung chấn hài hước chuỗi nguyên nhân. (Four-panel comic grid shaking humorously through a four-step chain reaction.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 142
+  },
+  {
+    "styleCode": "144",
+    "name": "Lồng đèn số liệu",
+    "nameEn": "3D Bamboo Data Lanterns",
+    "blurb": "Đèn lồng tre 3D sáng ấm mang các mốc số liệu tăng trưởng.",
+    "blurbEn": "Warm glowing 3D bamboo lanterns displaying milestone numbers and growth comparisons.",
+    "category": "viet-nam",
+    "genre": "số liệu tăng trưởng / tiết kiệm / so sánh theo mốc",
+    "genreEn": "growth metrics / savings / milestones",
+    "techniques": [
+      "three",
+      "dom"
+    ],
+    "thumbnailUrl": "/scene-templates/144.webp",
+    "systemPrompt": "Visual Style #144: Lồng đèn số liệu (3D Bamboo Data Lanterns).\nGenre: số liệu tăng trưởng / tiết kiệm / so sánh theo mốc.\nRecommended rendering stack: three, dom.\nCore visual direction: Đèn lồng tre 3D sáng ấm mang các mốc số liệu tăng trưởng. (Warm glowing 3D bamboo lanterns displaying milestone numbers and growth comparisons.)\nRender every time-range beat faithfully with distinctive typography, smooth deterministic animation via VideoScene, and clear Vietnamese focal points.",
+    "displayOrder": 143
+  }
+]

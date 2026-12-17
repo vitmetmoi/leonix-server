@@ -28,6 +28,7 @@ public class AdminPhongcachDtos {
         private Boolean modelMaintenance;
         private Boolean inheritedFromScripts;
         private BigDecimal costCredits;
+        private BigDecimal scriptCost;
         private Double temperature;
         private Integer maxTokens;
         private Integer timeoutMs;
@@ -46,6 +47,9 @@ public class AdminPhongcachDtos {
 
         @DecimalMin(value = "0.0", message = "Chi phí không được âm")
         private BigDecimal costCredits;
+
+        @DecimalMin(value = "0.0", message = "Chi phí kịch bản không được âm")
+        private BigDecimal scriptCost;
 
         private Double temperature;
         private Integer maxTokens;

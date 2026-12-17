@@ -1,31 +1,40 @@
 package com.example.myapp.features.marketing;
 
+import com.example.myapp.exception.ResourceNotFoundException;
 import com.example.myapp.features.gateway.AiCapability;
 import com.example.myapp.features.gateway.AiDispatchGroup;
 import com.example.myapp.features.gateway.AiModel;
 import com.example.myapp.features.gateway.AiModelRepository;
 import com.example.myapp.features.gateway.AiUpstreamEndpointRepository;
 import com.example.myapp.features.marketing.dto.AdminPhongcachDtos.*;
+import com.example.myapp.features.marketing.dto.PhongcachActionDtos.*;
 import com.example.myapp.features.marketing.dto.WorkspaceRunDto;
 import com.example.myapp.features.script.ScriptConfig;
 import com.example.myapp.features.script.ScriptConfigRepository;
 import com.example.myapp.features.script.ScriptLlmClient;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Locale;
 
 @Service
-@RequiredArgsConstructor
 public class AdminPhongcachService {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final List<String> PHONGCACH_KINDS = List.of("scene_write", "scene_repair");
+    private static final ObjectMapper MAPPER = new ObjectMapper()
+            .registerModule(new JavaTimeModule())
+            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+    private static final List<String> PHONGCACH_KINDS = List.of(
+            "scene_write", "scene_repair", "scene_script_plan", "scene_segment_edit"
+    );
 
     private final MarketingConfigService configService;
     private final WorkspaceRunService workspaceRunService;
@@ -34,6 +43,41 @@ public class AdminPhongcachService {
     private final AiUpstreamEndpointRepository upstreamEndpointRepository;
     private final ScriptConfigRepository scriptConfigRepository;
     private final ScriptLlmClient scriptLlmClient;
+    private final StyleTemplateRepository styleTemplateRepository;
+
+    public AdminPhongcachService(
+            MarketingConfigService configService,
+            WorkspaceRunService workspaceRunService,
+            StyleSceneValidator styleSceneValidator,
+            AiModelRepository aiModelRepository,
+            AiUpstreamEndpointRepository upstreamEndpointRepository,
+            ScriptConfigRepository scriptConfigRepository,
+            ScriptLlmClient scriptLlmClient
+    ) {
+        this(configService, workspaceRunService, styleSceneValidator, aiModelRepository,
+                upstreamEndpointRepository, scriptConfigRepository, scriptLlmClient, null);
+    }
+
+    @Autowired
+    public AdminPhongcachService(
+            MarketingConfigService configService,
+            WorkspaceRunService workspaceRunService,
+            StyleSceneValidator styleSceneValidator,
+            AiModelRepository aiModelRepository,
+            AiUpstreamEndpointRepository upstreamEndpointRepository,
+            ScriptConfigRepository scriptConfigRepository,
+            ScriptLlmClient scriptLlmClient,
+            StyleTemplateRepository styleTemplateRepository
+    ) {
+        this.configService = configService;
+        this.workspaceRunService = workspaceRunService;
+        this.styleSceneValidator = styleSceneValidator;
+        this.aiModelRepository = aiModelRepository;
+        this.upstreamEndpointRepository = upstreamEndpointRepository;
+        this.scriptConfigRepository = scriptConfigRepository;
+        this.scriptLlmClient = scriptLlmClient;
+        this.styleTemplateRepository = styleTemplateRepository;
+    }
 
     @Transactional
     public AdminPhongcachConfigResponse getConfig() {
@@ -48,15 +92,26 @@ public class AdminPhongcachService {
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Model '" + requestedModelId + "' không tồn tại trong danh mục AI Models. Vui lòng tạo/chọn model tại AI Models hoặc AI Gateway trước."));
 
-        MarketingFeatureConfig saved = configService.updatePhongcachConfig(
-                existingModel.getId(),
-                req.getCostCredits(),
-                req.getTemperature(),
-                req.getMaxTokens(),
-                req.getTimeoutMs(),
-                req.getSystemPromptExtra(),
-                req.getIsActive()
-        );
+        MarketingFeatureConfig saved = (req.getScriptCost() != null)
+                ? configService.updatePhongcachConfig(
+                        existingModel.getId(),
+                        req.getCostCredits(),
+                        req.getScriptCost(),
+                        req.getTemperature(),
+                        req.getMaxTokens(),
+                        req.getTimeoutMs(),
+                        req.getSystemPromptExtra(),
+                        req.getIsActive()
+                )
+                : configService.updatePhongcachConfig(
+                        existingModel.getId(),
+                        req.getCostCredits(),
+                        req.getTemperature(),
+                        req.getMaxTokens(),
+                        req.getTimeoutMs(),
+                        req.getSystemPromptExtra(),
+                        req.getIsActive()
+                );
         return mapToConfigResponse(saved);
     }
 
@@ -84,14 +139,23 @@ public class AdminPhongcachService {
 
         int dur = req != null && req.getDuration() != null && req.getDuration() > 0 ? req.getDuration() : 8;
         String tplId = req != null && req.getTemplateId() != null && !req.getTemplateId().isBlank()
-                ? req.getTemplateId().trim() : "034";
+                ? req.getTemplateId().trim() : "001";
+        StyleTemplate tpl = styleTemplateRepository != null
+                ? styleTemplateRepository.findByStyleCode(tplId).orElse(null)
+                : null;
         String tplName = req != null && req.getTemplateName() != null && !req.getTemplateName().isBlank()
-                ? req.getTemplateName().trim() : "Phong cách #" + tplId;
+                ? req.getTemplateName().trim()
+                : (tpl != null ? tpl.getName() : "Phong cách #" + tplId);
         String sampleContent = req != null && req.getContent() != null && !req.getContent().isBlank()
                 ? req.getContent().trim()
                 : "Hố đen giả định: Điều gì xảy ra nếu một hố đen nhỏ xuất hiện gần Trái Đất trong 8 giây?";
 
-        String sysPrompt = PhongcachService.buildSceneWriterSystemPrompt(dur, cfg.getPhongcachSystemPromptExtra());
+        String extra = cfg.getPhongcachSystemPromptExtra();
+        if (tpl != null && tpl.getSystemPrompt() != null && !tpl.getSystemPrompt().isBlank()) {
+            extra = tpl.getSystemPrompt() + (extra != null && !extra.isBlank() ? "\n\n" + extra : "");
+        }
+
+        String sysPrompt = PhongcachService.buildSceneWriterSystemPrompt(dur, extra);
         String userPrompt = "Style #" + tplId + ": " + tplName
                 + "\nTarget duration: " + dur + " seconds (1080x1920 vertical 9:16)."
                 + "\n\nUser Vietnamese Content to animate:\n" + sampleContent;
@@ -116,6 +180,101 @@ public class AdminPhongcachService {
                 .htmlPreview(candidateHtml)
                 .build();
     }
+
+    // ==================== PER-STYLE SYSTEM PROMPT & CUSTOM STYLES CRUD ====================
+
+    @Transactional(readOnly = true)
+    public List<StyleTemplateDto> listAllStyles(String query, String category) {
+        if (styleTemplateRepository == null) return List.of();
+        String q = query != null ? query.trim().toLowerCase(Locale.ROOT) : "";
+        String cat = category != null ? category.trim().toLowerCase(Locale.ROOT) : "";
+
+        return styleTemplateRepository.findAllByOrderByDisplayOrderAscStyleCodeAsc().stream()
+                .filter(s -> cat.isBlank() || cat.equalsIgnoreCase(s.getCategory()))
+                .filter(s -> q.isBlank()
+                        || (s.getStyleCode() != null && s.getStyleCode().toLowerCase(Locale.ROOT).contains(q))
+                        || (s.getName() != null && s.getName().toLowerCase(Locale.ROOT).contains(q))
+                        || (s.getGenre() != null && s.getGenre().toLowerCase(Locale.ROOT).contains(q))
+                        || (s.getBlurb() != null && s.getBlurb().toLowerCase(Locale.ROOT).contains(q))
+                        || (s.getSystemPrompt() != null && s.getSystemPrompt().toLowerCase(Locale.ROOT).contains(q)))
+                .map(PhongcachService::toStyleDto)
+                .toList();
+    }
+
+    @Transactional
+    public StyleTemplateDto createStyle(SaveStyleTemplateRequest req) {
+        String code = req.getStyleCode().trim();
+        if (styleTemplateRepository.existsByStyleCode(code)) {
+            throw new IllegalArgumentException("Mã phong cách '" + code + "' đã tồn tại. Vui lòng chọn mã khác.");
+        }
+        StyleTemplate entity = StyleTemplate.builder()
+                .styleCode(code)
+                .name(req.getName().trim())
+                .nameEn(trimOrNull(req.getNameEn()))
+                .blurb(trimOrNull(req.getBlurb()))
+                .blurbEn(trimOrNull(req.getBlurbEn()))
+                .category(req.getCategory().trim().toLowerCase(Locale.ROOT))
+                .genre(trimOrNull(req.getGenre()))
+                .genreEn(trimOrNull(req.getGenreEn()))
+                .techniquesJson(toJson(req.getTechniques()))
+                .thumbnailUrl(trimOrNull(req.getThumbnailUrl()))
+                .systemPrompt(trimOrNull(req.getSystemPrompt()))
+                .isBuiltin(false)
+                .isActive(req.getIsActive() == null || req.getIsActive())
+                .displayOrder(req.getDisplayOrder() != null ? req.getDisplayOrder() : 1000)
+                .build();
+        return PhongcachService.toStyleDto(styleTemplateRepository.save(entity));
+    }
+
+    @Transactional
+    public StyleTemplateDto updateStyle(String styleCode, SaveStyleTemplateRequest req) {
+        StyleTemplate entity = styleTemplateRepository.findByStyleCode(styleCode.trim())
+                .orElseThrow(() -> new ResourceNotFoundException("StyleTemplate", "styleCode", styleCode));
+
+        entity.setName(req.getName().trim());
+        entity.setNameEn(trimOrNull(req.getNameEn()));
+        entity.setBlurb(trimOrNull(req.getBlurb()));
+        entity.setBlurbEn(trimOrNull(req.getBlurbEn()));
+        entity.setCategory(req.getCategory().trim().toLowerCase(Locale.ROOT));
+        entity.setGenre(trimOrNull(req.getGenre()));
+        entity.setGenreEn(trimOrNull(req.getGenreEn()));
+        if (req.getTechniques() != null) {
+            entity.setTechniquesJson(toJson(req.getTechniques()));
+        }
+        entity.setThumbnailUrl(trimOrNull(req.getThumbnailUrl()));
+        entity.setSystemPrompt(trimOrNull(req.getSystemPrompt()));
+        if (req.getIsActive() != null) {
+            entity.setIsActive(req.getIsActive());
+        }
+        if (req.getDisplayOrder() != null) {
+            entity.setDisplayOrder(req.getDisplayOrder());
+        }
+        return PhongcachService.toStyleDto(styleTemplateRepository.save(entity));
+    }
+
+    @Transactional
+    public void deleteStyle(String styleCode) {
+        StyleTemplate entity = styleTemplateRepository.findByStyleCode(styleCode.trim())
+                .orElseThrow(() -> new ResourceNotFoundException("StyleTemplate", "styleCode", styleCode));
+        if (Boolean.TRUE.equals(entity.getIsBuiltin())) {
+            throw new IllegalArgumentException("Không thể xóa phong cách mặc định hệ thống — hãy chuyển sang Tắt hiển thị.");
+        }
+        styleTemplateRepository.delete(entity);
+    }
+
+    @Transactional
+    public StyleTemplateDto resetBuiltinPrompt(String styleCode) {
+        StyleTemplate entity = styleTemplateRepository.findByStyleCode(styleCode.trim())
+                .orElseThrow(() -> new ResourceNotFoundException("StyleTemplate", "styleCode", styleCode));
+        StyleTemplateSeeder.SeedEntry seed = StyleTemplateSeeder.findSeedByCode(entity.getStyleCode());
+        if (seed == null) {
+            throw new IllegalArgumentException("Phong cách này là tùy chỉnh, không có prompt mặc định gốc.");
+        }
+        entity.setSystemPrompt(seed.systemPrompt());
+        return PhongcachService.toStyleDto(styleTemplateRepository.save(entity));
+    }
+
+    // ==================== RUNS MONITOR ====================
 
     @Transactional(readOnly = true)
     public AdminPhongcachRunsPage listRuns(String query, String status, int page, int size) {
@@ -185,6 +344,7 @@ public class AdminPhongcachService {
                 .modelMaintenance(model != null && Boolean.TRUE.equals(model.getIsMaintenance()))
                 .inheritedFromScripts(inherited)
                 .costCredits(cfg.getPhongcachSceneCost() != null ? cfg.getPhongcachSceneCost() : new BigDecimal("50.00"))
+                .scriptCost(cfg.getPhongcachScriptCost() != null ? cfg.getPhongcachScriptCost() : BigDecimal.ZERO)
                 .temperature(cfg.getPhongcachTemperature() != null ? cfg.getPhongcachTemperature() : 0.75)
                 .maxTokens(cfg.getPhongcachMaxTokens() != null ? cfg.getPhongcachMaxTokens() : 8192)
                 .timeoutMs(cfg.getPhongcachTimeoutMs() != null ? cfg.getPhongcachTimeoutMs() : 120000)
@@ -223,7 +383,7 @@ public class AdminPhongcachService {
             JsonNode n = MAPPER.readTree(inputJson);
             String tpl = n.path("templateId").asText("");
             String tplName = n.path("templateName").asText("");
-            String content = n.path("content").asText("");
+            String content = n.path("content").asText(n.path("topic").asText(""));
             String sceneUuid = n.path("sceneUuid").asText("");
             if (!content.isBlank()) {
                 String prefix = !tpl.isBlank() ? "#" + tpl + (tplName.isBlank() ? "" : " " + tplName) + " · " : "";
@@ -247,5 +407,18 @@ public class AdminPhongcachService {
         } catch (Exception ignored) {
             return null;
         }
+    }
+
+    private static String toJson(List<String> list) {
+        if (list == null) return "[]";
+        try {
+            return MAPPER.writeValueAsString(list);
+        } catch (Exception ex) {
+            return "[]";
+        }
+    }
+
+    private static String trimOrNull(String v) {
+        return v != null && !v.isBlank() ? v.trim() : null;
     }
 }

@@ -54,12 +54,32 @@ public class StyleScene {
     @Column(name = "music_track_id", length = 64)
     private String musicTrackId;
 
+    @Builder.Default
+    @Column(name = "voice_enabled", nullable = false)
+    private Boolean voiceEnabled = false;
+
+    @Column(name = "voice_config_json", columnDefinition = "TEXT")
+    private String voiceConfigJson;
+
+    @Column(name = "voice_audio_url", length = 500)
+    private String voiceAudioUrl;
+
     @Column(name = "html_code", nullable = false, columnDefinition = "TEXT")
     private String htmlCode;
 
     @Builder.Default
     @Column(name = "repairs_left", nullable = false)
     private Integer repairsLeft = 2;
+
+    @Column(name = "script_segments_json", columnDefinition = "TEXT")
+    private String scriptSegmentsJson;
+
+    @Column(name = "script_topic", columnDefinition = "TEXT")
+    private String scriptTopic;
+
+    @Builder.Default
+    @Column(name = "edit_count", nullable = false)
+    private Integer editCount = 0;
 
     @Column(name = "exported_clip_url", length = 500)
     private String exportedClipUrl;

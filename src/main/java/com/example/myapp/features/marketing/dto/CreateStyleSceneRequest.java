@@ -19,12 +19,12 @@ public class CreateStyleSceneRequest {
     private List<String> templateTechniques;
 
     @NotBlank(message = "Nhập nội dung cho video (ít nhất vài câu).")
-    @Size(min = 8, max = 2000, message = "Nội dung video cần từ 8 đến 2000 ký tự")
+    @Size(min = 4, max = 4000, message = "Nội dung video cần từ 4 đến 4000 ký tự")
     private String content;
 
     @Builder.Default
-    @Min(5)
-    @Max(60)
+    @Min(3)
+    @Max(120)
     private Integer duration = 8;
 
     @Builder.Default
@@ -34,4 +34,27 @@ public class CreateStyleSceneRequest {
     private Boolean sfx = true;
 
     private String musicTrackId;
+
+    @Builder.Default
+    private Boolean voiceEnabled = false;
+
+    private StyleSceneDto.PhongcachVoiceConfigDto voiceConfig;
+
+    private String voiceAudioUrl;
+
+    private List<SceneSegmentInput> segments;
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class SceneSegmentInput {
+        private String segmentId;
+        private Integer startSec;
+        private Integer endSec;
+        private String timeRange;
+        private String visualPrompt;
+        private String voiceoverText;
+        private String voiceAudioUrl;
+    }
 }
