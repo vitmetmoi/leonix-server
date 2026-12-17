@@ -18,4 +18,8 @@ public class AdminSyncVoicesRequest {
     private String defaultCategory;
     private Boolean replaceExisting;
     private Boolean markAsDefault;
+    private Boolean all;
+    private Integer page;
+    private Integer pageSize;
+    private String search;
 }

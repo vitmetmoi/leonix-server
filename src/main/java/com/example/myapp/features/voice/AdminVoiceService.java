@@ -15,6 +15,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
 
 import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 @Service
@@ -216,6 +219,10 @@ public class AdminVoiceService {
             throw new IllegalArgumentException("Vui lòng nhập URL endpoint để đồng bộ giọng đọc.");
         }
         URI uri = validateHttpUri(targetUrl);
+        boolean isPost = "POST".equalsIgnoreCase(trimOrNull(req.getHttpMethod()));
+        if (!isPost) {
+            uri = withVoiceListParams(uri, prov.getId(), req);
+        }
 
         String apiKey = trimOrNull(req.getApiKey());
         if (apiKey == null) {
@@ -248,7 +255,7 @@ public class AdminVoiceService {
             }
         }
 
-        HttpMethod method = "POST".equalsIgnoreCase(trimOrNull(req.getHttpMethod())) ? HttpMethod.POST : HttpMethod.GET;
+        HttpMethod method = isPost ? HttpMethod.POST : HttpMethod.GET;
         String reqBody = method == HttpMethod.POST ? trimOrNull(req.getRequestBodyJson()) : null;
         if (method == HttpMethod.POST && !headers.containsKey(HttpHeaders.CONTENT_TYPE)) {
             headers.setContentType(MediaType.APPLICATION_JSON);
@@ -389,6 +396,48 @@ public class AdminVoiceService {
             }
         }
         return null;
+    }
+
+    private static URI withVoiceListParams(URI base, String providerId, AdminSyncVoicesRequest req) {
+        String rawQuery = base.getRawQuery();
+        StringJoiner query = new StringJoiner("&");
+        if (rawQuery != null && !rawQuery.isEmpty()) {
+            query.add(rawQuery);
+        }
+        if (!hasQueryParameter(rawQuery, "provider")) {
+            query.add("provider=" + URLEncoder.encode(providerId, StandardCharsets.UTF_8));
+        }
+        if (req.getAll() != null) {
+            query.add("all=" + (req.getAll() ? 1 : 0));
+        }
+        if (req.getPage() != null) {
+            query.add("page=" + req.getPage());
+        }
+        if (req.getPageSize() != null) {
+            query.add("page_size=" + req.getPageSize());
+        }
+        String search = trimOrNull(req.getSearch());
+        if (search != null) {
+            query.add("search=" + URLEncoder.encode(search, StandardCharsets.UTF_8));
+        }
+        try {
+            return new URI(base.getScheme(), base.getRawAuthority(), base.getRawPath(), query.toString(), base.getRawFragment());
+        } catch (URISyntaxException ex) {
+            throw new IllegalArgumentException("URL đồng bộ không hợp lệ: " + ex.getMessage());
+        }
+    }
+
+    private static boolean hasQueryParameter(String rawQuery, String name) {
+        if (rawQuery == null) {
+            return false;
+        }
+        for (String pair : rawQuery.split("&")) {
+            int eq = pair.indexOf('=');
+            if (name.equals(eq < 0 ? pair : pair.substring(0, eq))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static URI validateHttpUri(String raw) {

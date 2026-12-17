@@ -125,7 +125,7 @@ class ProviderAndVoiceIntegrationTest {
         assertEquals(2, bulkRes.getCreated());
 
         MockRestServiceServer mockServer = MockRestServiceServer.createServer(mockRt);
-        mockServer.expect(org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo("https://voices.example.com/api/list"))
+        mockServer.expect(org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo("https://voices.example.com/api/list?provider=custom-tts"))
                 .andExpect(org.springframework.test.web.client.match.MockRestRequestMatchers.method(HttpMethod.GET))
                 .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess("""
                         {
