@@ -212,7 +212,29 @@ public class DubbingService {
         }
     }
 
-    public DubTranslateResponse translate(DubTranslateRequest req) {
+    public DubTranslateResponse translate(User user, DubTranslateRequest req) {
+        List<DubSegmentDto> input = req.getSegments() != null ? req.getSegments() : List.of();
+        if (input.isEmpty() || input.size() > 500) {
+            throw new IllegalArgumentException("Số phân đoạn phải nằm trong khoảng 1 đến 500.");
+        }
+        int charCount = input.stream().map(DubSegmentDto::getSourceText).filter(Objects::nonNull).mapToInt(String::length).sum();
+        if (charCount > 200_000) {
+            throw new IllegalArgumentException("Nội dung dịch vượt quá giới hạn 200.000 ký tự.");
+        }
+        BigDecimal cost = BigDecimal.valueOf(Math.max(1, (charCount + 999) / 1000));
+        String jobUuid = "dub_translate_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        walletService.reserveCredits(user, cost, jobUuid);
+        try {
+            DubTranslateResponse response = translateInternal(req);
+            walletService.settleCredits(user, cost, jobUuid);
+            return response;
+        } catch (RuntimeException ex) {
+            walletService.refundCredits(user, cost, jobUuid);
+            throw ex;
+        }
+    }
+
+    private DubTranslateResponse translateInternal(DubTranslateRequest req) {
         List<DubSegmentDto> input = req.getSegments() != null ? req.getSegments() : List.of();
         if (input.isEmpty()) {
             throw new IllegalArgumentException("Chưa có phân đoạn phụ đề nào để dịch hoặc hiệu chỉnh.");

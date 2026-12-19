@@ -25,8 +25,6 @@ import com.example.myapp.features.generator.dto.AiJobResponse;
 import com.example.myapp.features.mail.EmailService;
 import com.example.myapp.features.wallet.WalletService;
 import com.example.myapp.features.wallet.dto.WalletResponse;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Service
 @RequiredArgsConstructor
@@ -44,7 +42,7 @@ public class AuthServiceImpl implements AuthService {
     private final WalletService walletService;
     private final TurnstileService turnstileService;
     private final EmailService emailService;
-    private final ObjectMapper objectMapper;
+    private final UserLlmConfigCrypto userLlmConfigCrypto;
 
     @Value("${app.frontend-url:http://localhost:3000}")
     private String frontendUrl = "http://localhost:3000";
@@ -56,12 +54,10 @@ public class AuthServiceImpl implements AuthService {
     public AuthResponse login(LoginRequest request) {
         log.info("Login attempt for email: {}", request.getEmail());
 
-        if (request.getTurnstileToken() != null && !request.getTurnstileToken().isBlank()) {
-            boolean valid = turnstileService.verify(request.getTurnstileToken(), null);
-            if (!valid) {
-                log.warn("Login rejected: Turnstile verification failed for email: {}", request.getEmail());
-                throw new BadCredentialsException("Xác thực bảo mật Cloudflare Turnstile không thành công");
-            }
+        boolean valid = turnstileService.verify(request.getTurnstileToken(), null);
+        if (!valid) {
+            log.warn("Login rejected: Turnstile verification failed for email: {}", request.getEmail());
+            throw new BadCredentialsException("Xác thực bảo mật Cloudflare Turnstile không thành công");
         }
 
         User user = userRepository.findByEmail(request.getEmail())
@@ -83,6 +79,7 @@ public class AuthServiceImpl implements AuthService {
         claims.put("userId", user.getId());
         claims.put("role", user.getRole());
         claims.put("fullName", user.getFullName());
+        claims.put("tokenVersion", user.getTokenVersion());
 
         String token = jwtUtils.generateToken(user.getEmail(), claims);
         log.info("User '{}' successfully logged in. JWT token generated.", user.getEmail());
@@ -132,12 +129,10 @@ public class AuthServiceImpl implements AuthService {
     public AuthResponse register(RegisterRequest request) {
         log.info("Registration request for email: {}", request.getEmail());
 
-        if (request.getTurnstileToken() != null && !request.getTurnstileToken().isBlank()) {
-            boolean valid = turnstileService.verify(request.getTurnstileToken(), null);
-            if (!valid) {
-                log.warn("Registration rejected: Turnstile verification failed for email: {}", request.getEmail());
-                throw new BadCredentialsException("Xác thực bảo mật Cloudflare Turnstile không thành công");
-            }
+        boolean valid = turnstileService.verify(request.getTurnstileToken(), null);
+        if (!valid) {
+            log.warn("Registration rejected: Turnstile verification failed for email: {}", request.getEmail());
+            throw new BadCredentialsException("Xác thực bảo mật Cloudflare Turnstile không thành công");
         }
 
         if (userRepository.existsByEmail(request.getEmail())) {
@@ -188,96 +183,16 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional
     public AuthResponse googleLogin(GoogleAuthRequest request) {
-        log.info("Google OAuth login request received");
-
-        String email = request.getEmail();
-        String name = request.getName();
-        String avatar = request.getAvatarUrl();
-
-        // Extract claims from Google ID Token if present
-        if (request.getIdToken() != null && !request.getIdToken().isBlank()) {
-            try {
-                String[] parts = request.getIdToken().split("\\.");
-                if (parts.length >= 2) {
-                    byte[] decoded = Base64.getUrlDecoder().decode(parts[1]);
-                    JsonNode node = objectMapper.readTree(new String(decoded, StandardCharsets.UTF_8));
-                    if ((email == null || email.isBlank()) && node.has("email")) {
-                        email = node.get("email").asText();
-                    }
-                    if ((name == null || name.isBlank()) && node.has("name")) {
-                        name = node.get("name").asText();
-                    }
-                    if ((avatar == null || avatar.isBlank() || avatar.contains("default-user")) && node.has("picture")) {
-                        avatar = node.get("picture").asText();
-                    }
-                }
-            } catch (Exception e) {
-                log.warn("Could not decode Google ID token payload: {}", e.getMessage());
-            }
-        }
-
-        if (email == null || email.isBlank()) {
-            throw new IllegalArgumentException("Email Google không hợp lệ hoặc không trích xuất được từ token");
-        }
-
-        if (name == null || name.isBlank()) {
-            name = email.split("@")[0];
-        }
-
-        if (avatar == null || avatar.isBlank()) {
-            avatar = "https://lh3.googleusercontent.com/a/default-user";
-        }
-
-        User user = userRepository.findByEmail(email).orElse(null);
-        if (user == null) {
-            log.info("First-time Google sign-in. Creating new user for: {}", email);
-            user = User.builder()
-                    .email(email)
-                    .password(passwordEncoder.encode(UUID.randomUUID().toString()))
-                    .fullName(name)
-                    .avatarUrl(avatar)
-                    .role("USER")
-                    .status("ACTIVE")
-                    .build();
-            user = userRepository.save(user);
-            walletService.getOrCreateWallet(user);
-            emailService.sendWelcomeEmail(user.getEmail(), user.getFullName());
-        } else {
-            if (avatar != null && !avatar.isBlank() && !avatar.equals(user.getAvatarUrl())) {
-                user.setAvatarUrl(avatar);
-                userRepository.save(user);
-            }
-            walletService.getOrCreateWallet(user);
-        }
-
-        Map<String, Object> claims = new HashMap<>();
-        claims.put("userId", user.getId());
-        claims.put("role", user.getRole());
-        claims.put("fullName", user.getFullName());
-
-        String token = jwtUtils.generateToken(user.getEmail(), claims);
-        log.info("User '{}' successfully authenticated via Google. JWT generated.", user.getEmail());
-
-        return AuthResponse.builder()
-                .token(token)
-                .type("Bearer")
-                .id(user.getId())
-                .email(user.getEmail())
-                .fullName(user.getFullName())
-                .role(user.getRole())
-                .avatarUrl(user.getAvatarUrl())
-                .build();
+        throw new BadCredentialsException("Google login is temporarily unavailable");
     }
 
     @Override
     @Transactional
     public void forgotPassword(ForgotPasswordRequest request) {
-        if (request.getTurnstileToken() != null && !request.getTurnstileToken().isBlank()) {
-            boolean valid = turnstileService.verify(request.getTurnstileToken(), null);
-            if (!valid) {
-                log.warn("Forgot password rejected: Turnstile verification failed for email: {}", request.getEmail());
-                throw new BadCredentialsException("Xác thực bảo mật Cloudflare Turnstile không thành công");
-            }
+        boolean valid = turnstileService.verify(request.getTurnstileToken(), null);
+        if (!valid) {
+            log.warn("Forgot password rejected: Turnstile verification failed for email: {}", request.getEmail());
+            throw new BadCredentialsException("Xác thực bảo mật Cloudflare Turnstile không thành công");
         }
 
         String rawEmail = request.getEmail() != null ? request.getEmail().trim() : "";
@@ -304,7 +219,7 @@ public class AuthServiceImpl implements AuthService {
         long expiryMinutes = forgotPasswordExpiryMinutes > 0 ? forgotPasswordExpiryMinutes : 30;
         ForgotPasswordHistory history = ForgotPasswordHistory.builder()
                 .email(user.getEmail())
-                .token(token)
+                .token(ResetTokenHasher.hash(token))
                 .used(false)
                 .expiresAt(LocalDateTime.now().plusMinutes(expiryMinutes))
                 .createdAt(LocalDateTime.now())
@@ -322,7 +237,7 @@ public class AuthServiceImpl implements AuthService {
     @Transactional
     public void resetPassword(ResetPasswordRequest request) {
         String cleanToken = request.getToken() != null ? request.getToken().trim() : "";
-        ForgotPasswordHistory history = forgotPasswordHistoryRepository.findByToken(cleanToken)
+        ForgotPasswordHistory history = forgotPasswordHistoryRepository.findByToken(ResetTokenHasher.hash(cleanToken))
                 .orElseThrow(() -> new IllegalArgumentException("Mã đặt lại mật khẩu không hợp lệ"));
 
         if (Boolean.TRUE.equals(history.getUsed())) {
@@ -446,7 +361,10 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     public UserLlmConfig getLlmConfig(User user) {
-        return userLlmConfigRepository.findByUserId(user.getId()).orElse(null);
+        return userLlmConfigRepository.findByUserId(user.getId()).map(config -> {
+            config.setApiKeyEncrypted(null);
+            return config;
+        }).orElse(null);
     }
 
     @Override
@@ -457,7 +375,9 @@ public class AuthServiceImpl implements AuthService {
 
         config.setDisplayName(request.getDisplayName());
         config.setBaseUrl(request.getBaseUrl());
-        config.setApiKeyEncrypted(request.getApiKey());
+        if (request.getApiKey() != null && !request.getApiKey().isBlank()) {
+            config.setApiKeyEncrypted(userLlmConfigCrypto.encrypt(request.getApiKey().trim()));
+        }
         config.setModelName(request.getModelName());
         config.setIsActive(request.getIsActive() != null ? request.getIsActive() : true);
 

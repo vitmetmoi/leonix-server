@@ -106,7 +106,7 @@ class ProviderAndVoiceIntegrationTest {
 
         // 4. Bulk Upsert + Sync Endpoint Merge into created provider
         RestTemplate mockRt = new RestTemplate();
-        AdminVoiceService adminVoiceSvc = new AdminVoiceService(aiProviderRepository, aiVoiceRepository, mockRt, new ObjectMapper());
+        AdminVoiceService adminVoiceSvc = new AdminVoiceService(aiProviderRepository, aiVoiceRepository, mockRt, new ObjectMapper(), new com.example.myapp.config.OutboundUrlValidator());
 
         AdminBulkVoicesResponse bulkRes = adminVoiceSvc.bulkVoices("custom-tts", AdminBulkVoicesRequest.builder()
                 .action("UPSERT")

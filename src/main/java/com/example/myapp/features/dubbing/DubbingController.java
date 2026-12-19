@@ -70,7 +70,8 @@ public class DubbingController {
     public ResponseEntity<ApiResponse<DubTranslateResponse>> translate(
             @RequestBody DubTranslateRequest request
     ) {
-        return ResponseEntity.ok(ApiResponse.success(dubbingService.translate(request)));
+        User user = authService.getCurrentUser();
+        return ResponseEntity.ok(ApiResponse.success(dubbingService.translate(user, request)));
     }
 
     @PostMapping("/quote")

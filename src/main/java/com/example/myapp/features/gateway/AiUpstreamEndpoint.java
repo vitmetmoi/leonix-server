@@ -56,6 +56,7 @@ public class AiUpstreamEndpoint {
     @Column(name = "headers_template", nullable = false, columnDefinition = "TEXT")
     private String headersTemplate;
 
+    @JsonIgnore
     @Column(name = "api_key_encrypted", length = 500)
     private String apiKeyEncrypted;
 

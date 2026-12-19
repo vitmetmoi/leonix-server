@@ -1,5 +1,6 @@
 package com.example.myapp.features.voice;
 
+import com.example.myapp.config.OutboundUrlValidator;
 import com.example.myapp.exception.ResourceNotFoundException;
 import com.example.myapp.features.gateway.AiProvider;
 import com.example.myapp.features.gateway.AiProviderRepository;
@@ -29,6 +30,7 @@ public class AdminVoiceService {
     private final AiVoiceRepository aiVoiceRepository;
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper;
+    private final OutboundUrlValidator outboundUrlValidator;
 
     @Transactional(readOnly = true)
     public List<AdminVoiceDto> listProviderVoices(String providerId, boolean includeInactive) {
@@ -440,13 +442,8 @@ public class AdminVoiceService {
         return false;
     }
 
-    private static URI validateHttpUri(String raw) {
-        URI uri = URI.create(raw.trim());
-        String scheme = uri.getScheme();
-        if (scheme == null || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) || uri.getHost() == null) {
-            throw new IllegalArgumentException("URL đồng bộ phải là http:// hoặc https:// hợp lệ");
-        }
-        return uri;
+    private URI validateHttpUri(String raw) {
+        return outboundUrlValidator.requireSafeHttpUrl(raw);
     }
 
     private static AdminVoiceDto toDto(AiVoice v) {

@@ -12,6 +12,7 @@ import com.example.myapp.features.workspace.PromptTemplateRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,19 +37,27 @@ public class DataInitializer implements CommandLineRunner {
     private final WalletService walletService;
     private final PasswordEncoder passwordEncoder;
 
+    @Value("${app.admin.bootstrap-email:}")
+    private String bootstrapAdminEmail;
+
+    @Value("${app.admin.bootstrap-password:}")
+    private String bootstrapAdminPassword;
+
     @Override
     @Transactional
     public void run(String... args) throws Exception {
-        if (!userRepository.existsByEmail("admin@leonix.ai")) {
+        if (bootstrapAdminEmail != null && !bootstrapAdminEmail.isBlank()
+                && bootstrapAdminPassword != null && !bootstrapAdminPassword.isBlank()
+                && !userRepository.existsByEmail(bootstrapAdminEmail.trim())) {
             User admin = userRepository.save(User.builder()
-                    .email("admin@leonix.ai")
-                    .password(passwordEncoder.encode("admin123"))
-                    .fullName("LeoNix SuperAdmin")
+                    .email(bootstrapAdminEmail.trim())
+                    .password(passwordEncoder.encode(bootstrapAdminPassword))
+                    .fullName("LeoNix Administrator")
                     .role("ADMIN")
                     .status("ACTIVE")
                     .build());
             walletService.getOrCreateWallet(admin);
-            log.info("Initialized default ADMIN user: admin@leonix.ai / admin123");
+            log.info("Initialized bootstrap ADMIN user: {}", bootstrapAdminEmail.trim());
         }
 
         if (aiModelRepository.findById("gemini-2.5-flash").isEmpty()

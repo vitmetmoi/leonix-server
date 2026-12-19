@@ -78,6 +78,9 @@ class DubbingServiceTest {
                 .thenReturn(VoiceQuoteResponse.builder().totalCredits(BigDecimal.ZERO).totalCharacters(16).build());
         when(walletService.getOrCreateWallet(any()))
                 .thenReturn(Wallet.builder().balance(new BigDecimal("100.00")).reserved(BigDecimal.ZERO).build());
+        doNothing().when(walletService).reserveCredits(any(), any(), anyString());
+        doNothing().when(walletService).settleCredits(any(), any(), anyString());
+        doNothing().when(walletService).refundCredits(any(), any(), anyString());
 
         DubbingService service = new DubbingService(
                 ffmpeg,
@@ -100,7 +103,7 @@ class DubbingServiceTest {
         assertEquals("srt", transcribed.getSource());
         assertEquals(1, transcribed.getSegments().size());
 
-        DubTranslateResponse translated = service.translate(DubTranslateRequest.builder()
+        DubTranslateResponse translated = service.translate(user, DubTranslateRequest.builder()
                 .sourceLanguage("en").targetLanguage("vi").engine("LLM")
                 .segments(transcribed.getSegments())
                 .build());

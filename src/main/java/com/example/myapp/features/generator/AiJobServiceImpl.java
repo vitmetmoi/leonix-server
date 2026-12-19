@@ -639,28 +639,12 @@ public class AiJobServiceImpl implements AiJobService {
     }
 
     private AiModel getOrRegisterModel(String modelId, String serviceType, String defaultProvider) {
-        return aiModelRepository.findById(modelId).orElseGet(() -> {
-            log.info("Registering runtime AI model catalog entry: {}", modelId);
-            String cleanProvId = (defaultProvider != null && !defaultProvider.isBlank())
-                    ? defaultProvider.trim().toLowerCase(Locale.ROOT)
-                    : "jencastudio";
-            AiProvider provEntity = aiProviderRepository.findById(cleanProvId)
-                    .orElseGet(() -> aiProviderRepository.save(AiProvider.builder()
-                            .id(cleanProvId)
-                            .name(cleanProvId)
-                            .serviceTypes(serviceType)
-                            .isActive(true)
-                            .build()));
-            AiModel newModel = AiModel.builder()
-                    .id(modelId)
-                    .name(modelId)
-                    .aiProvider(provEntity)
-                    .serviceType(serviceType)
-                    .isActive(true)
-                    .isMaintenance(false)
-                    .build();
-            return aiModelRepository.save(newModel);
-        });
+        if (modelId == null || modelId.isBlank()) {
+            throw new IllegalArgumentException("Model is required");
+        }
+        return aiModelRepository.findById(modelId.trim())
+                .filter(model -> Boolean.TRUE.equals(model.getIsActive()))
+                .orElseThrow(() -> new IllegalArgumentException("Unknown or inactive model: " + modelId));
     }
 
     private void reserveCreditsSafely(User user, BigDecimal amount, String jobUuid, AiModel model, String serviceType) {

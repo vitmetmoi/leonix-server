@@ -22,7 +22,7 @@ public class ForgotPasswordHistory {
     @Column(nullable = false, length = 150)
     private String email;
 
-    @Column(nullable = false, unique = true, length = 255)
+    @Column(nullable = false, unique = true, length = 64)
     private String token;
 
     @Builder.Default

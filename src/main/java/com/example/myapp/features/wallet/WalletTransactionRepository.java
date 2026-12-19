@@ -11,4 +11,6 @@ import java.util.List;
 public interface WalletTransactionRepository extends JpaRepository<WalletTransaction, Long> {
     Page<WalletTransaction> findByWalletIdOrderByCreatedAtDesc(Long walletId, Pageable pageable);
     List<WalletTransaction> findByWalletIdOrderByCreatedAtDesc(Long walletId);
+    boolean existsByWalletIdAndTransactionTypeAndReferenceTypeAndReferenceId(
+            Long walletId, String transactionType, String referenceType, String referenceId);
 }

@@ -7,7 +7,7 @@ spring:
     baseline-on-migrate: true
     baseline-version: 2
   profiles:
-    active: dev
+    active: ${SPRING_PROFILES_ACTIVE:prod}
   servlet:
     multipart:
       max-file-size: 550MB
@@ -35,10 +35,13 @@ app:
   forgot-password:
     expiry-minutes: ${FORGOT_PASSWORD_EXPIRY_MINUTES:30}
   jwt:
-    secret: 404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970
+    secret: ${APP_JWT_SECRET:}
     expiration-ms: 86400000 # 24 hours
   upload:
     dir: uploads
+  llm-config:
+    encryption-password: ${LLM_CONFIG_ENCRYPTION_PASSWORD:}
+    encryption-salt: ${LLM_CONFIG_ENCRYPTION_SALT:}
   ffmpeg:
     enabled: ${FFMPEG_ENABLED:true}
     path: ${FFMPEG_PATH:ffmpeg}
@@ -58,7 +61,7 @@ app:
 cloudflare:
   turnstile:
     enabled: ${CHATBOT_TURNSTILE_ENABLED:true}
-    secret-key: ${CLOUDFLARE_TURNSTILE_SECRET_KEY:1x0000000000000000000000000000000AA}
+    secret-key: ${CLOUDFLARE_TURNSTILE_SECRET_KEY:}
     siteverify-url: https://challenges.cloudflare.com/turnstile/v0/siteverify
     allow-dev-bypass: ${TURNSTILE_ALLOW_DEV_BYPASS:false}
 
@@ -71,8 +74,8 @@ google:
 mail:
   host: ${MAIL_HOST:smtp.gmail.com}
   port: ${MAIL_PORT:587}
-  username: ${MAIL_USERNAME:lobaoduy2019@gmail.com}
-  password: ${MAIL_PASSWORD:lncv aeix imdj htfw}
+  username: ${MAIL_USERNAME:}
+  password: ${MAIL_PASSWORD:}
   properties:
     mail:
       smtp:

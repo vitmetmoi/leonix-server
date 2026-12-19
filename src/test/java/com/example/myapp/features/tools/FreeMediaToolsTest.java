@@ -21,7 +21,7 @@ class FreeMediaToolsTest {
 
     @Test
     void socialValidateAndDetectPlatform_acceptsAllSixPlatformsAndBlocksSsrf() {
-        SocialDownloadService svc = new SocialDownloadService(new RestTemplate(), new ObjectMapper());
+        SocialDownloadService svc = new SocialDownloadService(new RestTemplate(), new ObjectMapper(), new com.example.myapp.config.OutboundUrlValidator());
 
         assertEquals("tiktok", svc.validateAndDetectPlatform("https://www.tiktok.com/@user/video/123"));
         assertEquals("douyin", svc.validateAndDetectPlatform("https://v.douyin.com/abcdef/"));

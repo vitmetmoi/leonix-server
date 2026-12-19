@@ -1,5 +1,6 @@
 package com.example.myapp.features.admin;
 
+import com.example.myapp.config.OutboundUrlValidator;
 import com.example.myapp.exception.ResourceNotFoundException;
 import com.example.myapp.features.admin.dto.*;
 import com.example.myapp.features.auth.User;
@@ -53,6 +54,7 @@ public class AdminServiceImpl implements AdminService {
     private final WalletService walletService;
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper;
+    private final OutboundUrlValidator outboundUrlValidator;
 
     @Override
     @Transactional(readOnly = true)
@@ -1989,18 +1991,9 @@ public class AdminServiceImpl implements AdminService {
     private void validateHttpUrl(String rawUrl, String errorMessage) {
         try {
             String forParsing = rawUrl.trim().replaceAll("\\{\\{?[A-Za-z0-9_.-]+\\}?\\}", "placeholder");
-            URI uri = URI.create(forParsing);
-            String scheme = uri.getScheme();
-            if (scheme == null
-                    || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))
-                    || uri.getHost() == null
-                    || uri.getHost().isBlank()) {
-                throw new IllegalArgumentException(errorMessage);
-            }
-        } catch (IllegalArgumentException ex) {
-            throw ex;
+            outboundUrlValidator.requireSafeHttpUrl(forParsing);
         } catch (Exception ex) {
-            throw new IllegalArgumentException(errorMessage + ": " + ex.getMessage());
+            throw new IllegalArgumentException(errorMessage, ex);
         }
     }
 

@@ -94,21 +94,14 @@ public class AiGatewayServiceImpl implements AiGatewayService {
         String targetDur = normToken(duration);
 
         AiModelPricing matched = findBestPricingMatch(tiers, targetCap, targetRes, targetDur);
-        if (matched != null) {
-            if ("PER_1K_CHARS".equalsIgnoreCase(matched.getPriceUnit()) && charCount != null) {
-                double blocks = Math.ceil((double) Math.max(1, charCount) / 1000.0);
-                return matched.getSellPrice().multiply(BigDecimal.valueOf(blocks));
-            }
-            return matched.getSellPrice();
+        if (matched == null) {
+            throw new IllegalArgumentException("No exact pricing tier is configured for model, capability, resolution, and duration");
         }
-
-        // Default baseline pricing if not seeded yet
-        if ("tts".equalsIgnoreCase(capabilityCode)) {
-            return BigDecimal.valueOf(364);
-        } else if ("t2i".equalsIgnoreCase(capabilityCode) || "i2i".equalsIgnoreCase(capabilityCode)) {
-            return BigDecimal.valueOf(100);
+        if ("PER_1K_CHARS".equalsIgnoreCase(matched.getPriceUnit()) && charCount != null) {
+            double blocks = Math.ceil((double) Math.max(1, charCount) / 1000.0);
+            return matched.getSellPrice().multiply(BigDecimal.valueOf(blocks));
         }
-        return BigDecimal.valueOf(504); // Default 8s 720p Grok video
+        return matched.getSellPrice();
     }
 
     private AiModelPricing findBestPricingMatch(List<AiModelPricing> tiers, String targetCap, String targetRes, String targetDur) {
@@ -120,42 +113,6 @@ public class AiGatewayServiceImpl implements AiGatewayService {
                     && normToken(p.getResolution()).equals(targetRes)
                     && normToken(p.getDuration()).equals(targetDur)) {
                 return p;
-            }
-        }
-        // 2. Capability + resolution (no duration dimension on tier)
-        if (!targetRes.isEmpty()) {
-            for (AiModelPricing p : tiers) {
-                if ((targetCap.isEmpty() || normToken(p.getCapabilityCode()).equals(targetCap))
-                        && normToken(p.getResolution()).equals(targetRes)
-                        && normToken(p.getDuration()).isEmpty()) {
-                    return p;
-                }
-            }
-        }
-        // 3. Capability + duration (no resolution dimension on tier)
-        if (!targetDur.isEmpty()) {
-            for (AiModelPricing p : tiers) {
-                if ((targetCap.isEmpty() || normToken(p.getCapabilityCode()).equals(targetCap))
-                        && normToken(p.getResolution()).isEmpty()
-                        && normToken(p.getDuration()).equals(targetDur)) {
-                    return p;
-                }
-            }
-        }
-        // 4. Flat rate tier for capability (both resolution and duration blank)
-        if (!targetCap.isEmpty()) {
-            for (AiModelPricing p : tiers) {
-                if (normToken(p.getCapabilityCode()).equals(targetCap)
-                        && normToken(p.getResolution()).isEmpty()
-                        && normToken(p.getDuration()).isEmpty()) {
-                    return p;
-                }
-            }
-            // 5. Any tier for capability
-            for (AiModelPricing p : tiers) {
-                if (normToken(p.getCapabilityCode()).equals(targetCap)) {
-                    return p;
-                }
             }
         }
         return null;

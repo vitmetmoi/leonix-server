@@ -51,6 +51,22 @@ class AdminPaymentCrudTest {
     private EntityManager entityManager;
 
     @Test
+    void regularUserCannotAccessAdminPayments() throws Exception {
+        User user = userRepository.save(User.builder()
+                .email("regular_" + UUID.randomUUID() + "@leonix.ai")
+                .password("hash")
+                .fullName("Regular")
+                .role("USER")
+                .status("ACTIVE")
+                .build());
+        String userJwt = jwtUtils.generateToken(user.getEmail(), Map.of());
+
+        mockMvc.perform(get("/admin/payments")
+                        .header("Authorization", "Bearer " + userJwt))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void adminCanCreateSearchUpdateApproveCancelAndDeletePayments() throws Exception {
         String uniq = UUID.randomUUID().toString().substring(0, 8);
         User admin = userRepository.save(User.builder()

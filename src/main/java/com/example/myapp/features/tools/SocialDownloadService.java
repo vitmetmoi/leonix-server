@@ -1,5 +1,6 @@
 package com.example.myapp.features.tools;
 
+import com.example.myapp.config.OutboundUrlValidator;
 import com.example.myapp.features.generator.FfmpegMediaService;
 import com.example.myapp.features.tools.dto.FreeMediaToolsDtos.SocialFormatOption;
 import com.example.myapp.features.tools.dto.FreeMediaToolsDtos.SocialResolveResponse;
@@ -35,6 +36,7 @@ public class SocialDownloadService {
 
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper;
+    private final OutboundUrlValidator outboundUrlValidator;
 
     @Value("${app.social.yt-dlp-path:}")
     private String configuredYtDlpPath;
@@ -100,12 +102,11 @@ public class SocialDownloadService {
         } catch (Exception ex) {
             throw new IllegalArgumentException("URL tải xuống không hợp lệ.");
         }
-        String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(Locale.ROOT) : "";
-        String host = uri.getHost() != null ? uri.getHost().toLowerCase(Locale.ROOT) : "";
-        if (!"https".equals(scheme) || !FfmpegMediaService.isSafePublicHost(host)) {
+        URI validated = outboundUrlValidator.requireSafeHttpUrl(uri.toString());
+        if (!"https".equalsIgnoreCase(validated.getScheme())) {
             throw new IllegalArgumentException("Chỉ hỗ trợ proxy link CDN HTTPS công khai an toàn.");
         }
-        return uri;
+        return validated;
     }
 
     private SocialResolveResponse tryYtDlp(String cleanUrl, String platform) {

@@ -68,6 +68,7 @@ class AuthServiceTests {
                 .role("USER")
                 .build();
 
+        when(turnstileService.verify(any(), isNull())).thenReturn(true);
         when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("password123", "encoded_pass")).thenReturn(true);
         when(jwtUtils.generateToken(eq("test@example.com"), any())).thenReturn("mocked.jwt.token");
@@ -81,6 +82,7 @@ class AuthServiceTests {
 
     @Test
     void forgotPasswordSavesHistoryAndSendsEmailForActiveUser() {
+        when(turnstileService.verify(any(), isNull())).thenReturn(true);
         User user = User.builder()
                 .id(10L)
                 .email("alice@example.com")
@@ -105,11 +107,14 @@ class AuthServiceTests {
 
         ArgumentCaptor<String> linkCaptor = ArgumentCaptor.forClass(String.class);
         verify(emailService).sendForgotPasswordEmail(eq("alice@example.com"), linkCaptor.capture());
-        assertEquals("http://localhost:3000/reset-password?token=" + saved.getToken(), linkCaptor.getValue());
+        assertTrue(linkCaptor.getValue().startsWith("http://localhost:3000/reset-password?token="));
+        assertEquals(64, saved.getToken().length());
+        assertTrue(!linkCaptor.getValue().endsWith(saved.getToken()));
     }
 
     @Test
     void forgotPasswordIgnoresMissingOrSuspendedUserWithoutSendingEmail() {
+        when(turnstileService.verify(any(), isNull())).thenReturn(true);
         when(userRepository.findByEmail("missing@example.com")).thenReturn(Optional.empty());
         assertDoesNotThrow(() -> authService.forgotPassword(new ForgotPasswordRequest("missing@example.com", null)));
         verify(emailService, never()).sendForgotPasswordEmail(anyString(), anyString());
@@ -129,6 +134,7 @@ class AuthServiceTests {
 
     @Test
     void forgotPasswordEnforcesFiveMinuteCooldown() {
+        when(turnstileService.verify(any(), isNull())).thenReturn(true);
         User user = User.builder()
                 .id(11L)
                 .email("cooldown@example.com")
@@ -171,7 +177,7 @@ class AuthServiceTests {
                 .expiresAt(LocalDateTime.now().plusMinutes(15))
                 .build();
 
-        when(forgotPasswordHistoryRepository.findByToken("valid-reset-token")).thenReturn(Optional.of(history));
+        when(forgotPasswordHistoryRepository.findByToken(ResetTokenHasher.hash("valid-reset-token"))).thenReturn(Optional.of(history));
         when(userRepository.findByEmail("reset@example.com")).thenReturn(Optional.of(user));
         when(passwordEncoder.encode("newPass123")).thenReturn("encoded_new_pass");
 
@@ -191,7 +197,7 @@ class AuthServiceTests {
                 .used(true)
                 .expiresAt(LocalDateTime.now().plusMinutes(10))
                 .build();
-        when(forgotPasswordHistoryRepository.findByToken("used-tok")).thenReturn(Optional.of(usedToken));
+        when(forgotPasswordHistoryRepository.findByToken(ResetTokenHasher.hash("used-tok"))).thenReturn(Optional.of(usedToken));
         assertThrows(IllegalArgumentException.class,
                 () -> authService.resetPassword(new ResetPasswordRequest("used-tok", "newPass123")));
 
@@ -201,9 +207,15 @@ class AuthServiceTests {
                 .used(false)
                 .expiresAt(LocalDateTime.now().minusMinutes(1))
                 .build();
-        when(forgotPasswordHistoryRepository.findByToken("expired-tok")).thenReturn(Optional.of(expiredToken));
+        when(forgotPasswordHistoryRepository.findByToken(ResetTokenHasher.hash("expired-tok"))).thenReturn(Optional.of(expiredToken));
         assertThrows(IllegalArgumentException.class,
                 () -> authService.resetPassword(new ResetPasswordRequest("expired-tok", "newPass123")));
+    }
+
+    @Test
+    void googleLoginIsRejectedUntilTokenVerificationIsImplemented() {
+        assertThrows(BadCredentialsException.class, () -> authService.googleLogin(new com.example.myapp.features.auth.dto.GoogleAuthRequest()));
+        verifyNoInteractions(userRepository);
     }
 
     @Test

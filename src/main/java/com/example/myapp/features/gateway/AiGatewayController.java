@@ -36,14 +36,4 @@ public class AiGatewayController {
         return ResponseEntity.ok(ApiResponse.success(pricing));
     }
 
-    @PostMapping("/gateway/test-fallback")
-    public ResponseEntity<ApiResponse<UpstreamExecutionResult>> testFallback(
-            @RequestParam String modelId,
-            @RequestParam String capabilityCode,
-            @RequestBody(required = false) Map<String, Object> params
-    ) {
-        log.info("Testing fallback dispatch chain for model: {}, capability: {}", modelId, capabilityCode);
-        UpstreamExecutionResult result = aiGatewayService.dispatchWithFallback(modelId, capabilityCode, params != null ? params : Map.of());
-        return ResponseEntity.ok(ApiResponse.success(result));
-    }
 }

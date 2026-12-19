@@ -51,10 +51,10 @@ public class RequestAuditService {
                 .durationMs(durationMs)
                 .costCredits(job.getCostCredits())
                 .outputUrl(truncate(outputUrl, 500))
-                .requestParams(truncateLarge(job.getRequestParams()))
-                .requestBody(truncateLarge(job.getRequestBody()))
-                .apiKeyMasked(truncate(job.getApiKeyMasked(), 120))
-                .upstreamResponse(truncateLarge(job.getUpstreamResponse()))
+                .requestParams(redact(job.getRequestParams()))
+                .requestBody(redact(job.getRequestBody()))
+                .apiKeyMasked(truncate(job.getApiKeyMasked(), 32))
+                .upstreamResponse(redact(job.getUpstreamResponse()))
                 .createdAt(created)
                 .completedAt(completed)
                 .build());
@@ -164,12 +164,12 @@ public class RequestAuditService {
                 .serviceType(serviceType)
                 .upstreamName(truncate(upstreamName, 255))
                 .stage(stage)
-                .errorMessage(message)
-                .requestParams(truncateLarge(requestParams))
-                .requestBody(truncateLarge(requestBody))
-                .apiKeyMasked(truncate(apiKeyMasked, 120))
-                .upstreamResponse(truncateLarge(upstreamResponse))
-                .upstreamEndpoint(truncate(upstreamEndpoint, 500))
+                .errorMessage(redact(message))
+                .requestParams(redact(requestParams))
+                .requestBody(redact(requestBody))
+                .apiKeyMasked(truncate(apiKeyMasked, 32))
+                .upstreamResponse(redact(upstreamResponse))
+                .upstreamEndpoint(redact(upstreamEndpoint))
                 .failedAt(LocalDateTime.now())
                 .build());
     }
@@ -237,6 +237,12 @@ public class RequestAuditService {
     public static String truncate(String value, int maxLength) {
         if (value == null) return null;
         return value.length() <= maxLength ? value : value.substring(0, maxLength);
+    }
+
+    private static String redact(String value) {
+        if (value == null || value.isBlank()) return value;
+        String redacted = value.replaceAll("(?i)(\\\"?(?:api[_-]?key|authorization|token|password|secret)\\\"?\\s*[:=]\\s*\\\")([^\\\"]+)(\\\")", "$1$3[REDACTED]$3");
+        return truncateLarge(redacted);
     }
 
     public static String truncateLarge(String value) {

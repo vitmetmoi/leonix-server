@@ -408,6 +408,10 @@ public class WalletServiceImpl implements WalletService {
     public void settleCredits(User user, BigDecimal amount, String jobUuid) {
         BigDecimal safeAmount = amount != null ? amount : BigDecimal.ZERO;
         Long walletId = ensureWalletId(user);
+        if (walletTransactionRepository.existsByWalletIdAndTransactionTypeAndReferenceTypeAndReferenceId(
+                walletId, "JOB_SETTLE", "AI_JOB", jobUuid)) {
+            return;
+        }
         walletRepository.atomicSettle(user.getId(), safeAmount, LocalDateTime.now());
         BigDecimal newBalance = walletRepository.findBalanceById(walletId).orElse(BigDecimal.ZERO);
 
@@ -429,6 +433,10 @@ public class WalletServiceImpl implements WalletService {
     public void refundCredits(User user, BigDecimal amount, String jobUuid) {
         BigDecimal safeAmount = amount != null ? amount : BigDecimal.ZERO;
         Long walletId = ensureWalletId(user);
+        if (walletTransactionRepository.existsByWalletIdAndTransactionTypeAndReferenceTypeAndReferenceId(
+                walletId, "JOB_REFUND", "AI_JOB", jobUuid)) {
+            return;
+        }
         walletRepository.atomicRefund(user.getId(), safeAmount, LocalDateTime.now());
         BigDecimal currentBalance = walletRepository.findBalanceById(walletId).orElse(BigDecimal.ZERO);
 

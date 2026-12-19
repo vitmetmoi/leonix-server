@@ -1,7 +1,9 @@
 package com.example.myapp.config.jwt;
 
 import com.example.myapp.features.auth.AuthServiceImpl;
+import com.example.myapp.features.auth.User;
 import com.example.myapp.features.auth.UserApiKey;
+import com.example.myapp.features.auth.UserRepository;
 import com.example.myapp.features.auth.UserApiKeyRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -31,6 +33,39 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtUtils jwtUtils;
     private final UserDetailsService userDetailsService;
     private final UserApiKeyRepository userApiKeyRepository;
+    private final UserRepository userRepository;
+
+    private User loadUser(String email) {
+        return userRepository.findByEmail(email).orElseThrow(() -> new IllegalArgumentException("User not found"));
+    }
+
+    private boolean tokenVersionMatches(String token, User user) {
+        Integer version = jwtUtils.extractClaim(token, claims -> claims.get("tokenVersion", Integer.class));
+        return version == null ? user.getTokenVersion() == 0 : version.equals(user.getTokenVersion());
+    }
+
+    private void setAuthentication(HttpServletRequest request, UserDetails userDetails) {
+        UsernamePasswordAuthenticationToken authentication =
+                new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());
+        authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+        SecurityContextHolder.getContext().setAuthentication(authentication);
+    }
+
+    private void touchLastUsed(UserApiKey apiKey) {
+        try {
+            apiKey.setLastUsedAt(LocalDateTime.now());
+            userApiKeyRepository.save(apiKey);
+        } catch (Exception ex) {
+            log.debug("Could not update API key lastUsedAt: {}", ex.getMessage());
+        }
+    }
+
+    private String parseBearer(HttpServletRequest request) {
+        String headerAuth = request.getHeader("Authorization");
+        if (StringUtils.hasText(headerAuth) && headerAuth.startsWith("Bearer ")) return headerAuth.substring(7).trim();
+        String xApiKey = request.getHeader("X-API-Key");
+        return StringUtils.hasText(xApiKey) ? xApiKey.trim() : null;
+    }
 
     @Override
     protected void doFilterInternal(
@@ -54,8 +89,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     });
                 } else if (jwtUtils.validateToken(token)) {
                     String username = jwtUtils.extractUsername(token);
+                    User user = loadUser(username);
                     UserDetails userDetails = userDetailsService.loadUserByUsername(username);
-                    if (userDetails.isEnabled()) {
+                    if (userDetails.isEnabled() && tokenVersionMatches(token, user)) {
                         setAuthentication(request, userDetails);
                         log.debug("Authenticated user '{}' with JWT token", username);
                     }
@@ -69,31 +105,4 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
-    private void setAuthentication(HttpServletRequest request, UserDetails userDetails) {
-        UsernamePasswordAuthenticationToken authentication =
-                new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());
-        authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-        SecurityContextHolder.getContext().setAuthentication(authentication);
-    }
-
-    private void touchLastUsed(UserApiKey apiKey) {
-        try {
-            apiKey.setLastUsedAt(LocalDateTime.now());
-            userApiKeyRepository.save(apiKey);
-        } catch (Exception ex) {
-            log.debug("Could not update API key lastUsedAt: {}", ex.getMessage());
-        }
-    }
-
-    private String parseBearer(HttpServletRequest request) {
-        String headerAuth = request.getHeader("Authorization");
-        if (StringUtils.hasText(headerAuth) && headerAuth.startsWith("Bearer ")) {
-            return headerAuth.substring(7).trim();
-        }
-        String xApiKey = request.getHeader("X-API-Key");
-        if (StringUtils.hasText(xApiKey)) {
-            return xApiKey.trim();
-        }
-        return null;
-    }
 }

@@ -24,8 +24,7 @@ public class FileUploadService {
             "image/jpeg",
             "image/png",
             "image/webp",
-            "image/gif",
-            "image/svg+xml"
+            "image/gif"
     );
 
     private static final List<String> ALLOWED_VIDEO_TYPES = Arrays.asList(
@@ -64,7 +63,7 @@ public class FileUploadService {
             return storeValidatedFile(file, ALLOWED_VIDEO_TYPES, MAX_VIDEO_BYTES, "media", "video.mp4",
                     "Only MP4, WebM, and MOV videos are allowed");
         }
-        if (ALLOWED_AUDIO_TYPES.contains(ct) || ct.startsWith("audio/")) {
+        if (ALLOWED_AUDIO_TYPES.contains(ct)) {
             return storeValidatedFile(file, null, MAX_AUDIO_BYTES, "media", "audio.mp3",
                     "Only audio files up to 40MB are allowed");
         }
@@ -109,15 +108,7 @@ public class FileUploadService {
                 Files.createDirectories(targetFolder);
             }
 
-            String originalFilename = StringUtils.cleanPath(
-                    file.getOriginalFilename() != null ? file.getOriginalFilename() : defaultName
-            );
-            String extension = "";
-            int dotIndex = originalFilename.lastIndexOf('.');
-            if (dotIndex >= 0) {
-                extension = originalFilename.substring(dotIndex).replaceAll("[^a-zA-Z0-9.]", "");
-            }
-
+            String extension = extensionFor(contentType, defaultName);
             String generatedFileName = UUID.randomUUID().toString() + extension;
             Path targetLocation = targetFolder.resolve(generatedFileName);
 
@@ -139,5 +130,26 @@ public class FileUploadService {
             log.error("Failed to store uploaded file: {}", ex.getMessage(), ex);
             throw new RuntimeException("Could not store uploaded file. Please try again!", ex);
         }
+    }
+
+    private static String extensionFor(String contentType, String defaultName) {
+        return switch (contentType == null ? "" : contentType.toLowerCase()) {
+            case "image/jpeg" -> ".jpg";
+            case "image/png" -> ".png";
+            case "image/webp" -> ".webp";
+            case "image/gif" -> ".gif";
+            case "video/mp4" -> ".mp4";
+            case "video/webm" -> ".webm";
+            case "video/quicktime" -> ".mov";
+            case "audio/mpeg", "audio/mp3" -> ".mp3";
+            case "audio/wav", "audio/x-wav", "audio/wave" -> ".wav";
+            case "audio/ogg" -> ".ogg";
+            case "audio/aac" -> ".aac";
+            case "audio/mp4", "audio/x-m4a" -> ".m4a";
+            case "audio/webm" -> ".webm";
+            default -> defaultName != null && defaultName.contains(".")
+                    ? defaultName.substring(defaultName.lastIndexOf('.'))
+                    : "";
+        };
     }
 }

@@ -38,7 +38,7 @@ class AdminVoiceServiceTest {
         voiceRepo = mock(AiVoiceRepository.class);
         RestTemplate restTemplate = new RestTemplate();
         mockServer = MockRestServiceServer.createServer(restTemplate);
-        service = new AdminVoiceService(providerRepo, voiceRepo, restTemplate, new ObjectMapper());
+        service = new AdminVoiceService(providerRepo, voiceRepo, restTemplate, new ObjectMapper(), new com.example.myapp.config.OutboundUrlValidator());
 
         when(providerRepo.findById("elevenlabs")).thenReturn(Optional.of(
                 AiProvider.builder().id("elevenlabs").name("ElevenLabs").build()));
@@ -49,10 +49,10 @@ class AdminVoiceServiceTest {
 
     @Test
     void syncAppendsProviderPageAndPageSizeToBareUrl() {
-        expectGet("https://api.example.com/v1/voice/voices?provider=elevenlabs&all=1&page=2&page_size=50&search=mai");
+        expectGet("https://api.jencastudio.com/v1/voice/voices?provider=elevenlabs&all=1&page=2&page_size=50&search=mai");
 
         AdminSyncVoicesResponse res = service.syncVoicesFromEndpoint("elevenlabs", AdminSyncVoicesRequest.builder()
-                .endpointUrl("https://api.example.com/v1/voice/voices")
+                .endpointUrl("https://api.jencastudio.com/v1/voice/voices")
                 .httpMethod("GET")
                 .all(true)
                 .page(2)
@@ -66,10 +66,10 @@ class AdminVoiceServiceTest {
 
     @Test
     void syncOmitsParamsThatWereNotProvided() {
-        expectGet("https://api.example.com/v1/voice/voices?provider=elevenlabs");
+        expectGet("https://api.jencastudio.com/v1/voice/voices?provider=elevenlabs");
 
         service.syncVoicesFromEndpoint("elevenlabs", AdminSyncVoicesRequest.builder()
-                .endpointUrl("https://api.example.com/v1/voice/voices")
+                .endpointUrl("https://api.jencastudio.com/v1/voice/voices")
                 .httpMethod("GET")
                 .build());
 
@@ -78,10 +78,10 @@ class AdminVoiceServiceTest {
 
     @Test
     void syncKeepsProviderAndQueryAlreadyInTheUrl() {
-        expectGet("https://api.example.com/v1/voice/voices?provider=minimax&page_size=100&all=0&page=1");
+        expectGet("https://api.jencastudio.com/v1/voice/voices?provider=minimax&page_size=100&all=0&page=1");
 
         service.syncVoicesFromEndpoint("elevenlabs", AdminSyncVoicesRequest.builder()
-                .endpointUrl("https://api.example.com/v1/voice/voices?provider=minimax&page_size=100")
+                .endpointUrl("https://api.jencastudio.com/v1/voice/voices?provider=minimax&page_size=100")
                 .httpMethod("GET")
                 .all(false)
                 .page(1)
@@ -92,10 +92,10 @@ class AdminVoiceServiceTest {
 
     @Test
     void syncSendsAllAsZeroWhenRequested() {
-        expectGet("https://api.example.com/v1/voice/voices?provider=elevenlabs&all=0");
+        expectGet("https://api.jencastudio.com/v1/voice/voices?provider=elevenlabs&all=0");
 
         service.syncVoicesFromEndpoint("elevenlabs", AdminSyncVoicesRequest.builder()
-                .endpointUrl("https://api.example.com/v1/voice/voices")
+                .endpointUrl("https://api.jencastudio.com/v1/voice/voices")
                 .httpMethod("GET")
                 .all(false)
                 .build());
@@ -105,10 +105,10 @@ class AdminVoiceServiceTest {
 
     @Test
     void syncJoinsCleanlyWhenUrlQueryHasNoProvider() {
-        expectGet("https://api.example.com/v1/voice/voices?lang=vi&provider=elevenlabs&all=1");
+        expectGet("https://api.jencastudio.com/v1/voice/voices?lang=vi&provider=elevenlabs&all=1");
 
         service.syncVoicesFromEndpoint("elevenlabs", AdminSyncVoicesRequest.builder()
-                .endpointUrl("https://api.example.com/v1/voice/voices?lang=vi")
+                .endpointUrl("https://api.jencastudio.com/v1/voice/voices?lang=vi")
                 .httpMethod("GET")
                 .all(true)
                 .build());
@@ -118,10 +118,10 @@ class AdminVoiceServiceTest {
 
     @Test
     void syncTreatsProviderWithDifferentCaseAsAbsent() {
-        expectGet("https://api.example.com/v1/voice/voices?Provider=minimax&provider=elevenlabs");
+        expectGet("https://api.jencastudio.com/v1/voice/voices?Provider=minimax&provider=elevenlabs");
 
         service.syncVoicesFromEndpoint("elevenlabs", AdminSyncVoicesRequest.builder()
-                .endpointUrl("https://api.example.com/v1/voice/voices?Provider=minimax")
+                .endpointUrl("https://api.jencastudio.com/v1/voice/voices?Provider=minimax")
                 .httpMethod("GET")
                 .build());
 
@@ -130,12 +130,12 @@ class AdminVoiceServiceTest {
 
     @Test
     void syncDoesNotAddParamsToPostRequests() {
-        mockServer.expect(requestTo("https://api.example.com/v1/voice/voices"))
+        mockServer.expect(requestTo("https://api.jencastudio.com/v1/voice/voices"))
                 .andExpect(org.springframework.test.web.client.match.MockRestRequestMatchers.method(HttpMethod.POST))
                 .andRespond(withSuccess(ONE_VOICE, MediaType.APPLICATION_JSON));
 
         service.syncVoicesFromEndpoint("elevenlabs", AdminSyncVoicesRequest.builder()
-                .endpointUrl("https://api.example.com/v1/voice/voices")
+                .endpointUrl("https://api.jencastudio.com/v1/voice/voices")
                 .httpMethod("POST")
                 .page(3)
                 .pageSize(25)

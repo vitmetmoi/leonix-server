@@ -25,7 +25,7 @@ public class TurnstileService {
     @Value("${cloudflare.turnstile.enabled:true}")
     private boolean enabled;
 
-    @Value("${cloudflare.turnstile.secret-key:1x0000000000000000000000000000000AA}")
+    @Value("${cloudflare.turnstile.secret-key:}")
     private String secretKey;
 
     @Value("${cloudflare.turnstile.siteverify-url:https://challenges.cloudflare.com/turnstile/v0/siteverify}")
@@ -50,7 +50,7 @@ public class TurnstileService {
         }
 
         // Test tokens or explicit dev bypass
-        if (token.equals("dummy-token") || token.equals("dev-bypass") || token.equals("dev-bypass-token") || token.startsWith("1.y56SNs") || "1x0000000000000000000000000000000AA".equals(secretKey)) {
+        if (allowDevBypass && (token.equals("dummy-token") || token.equals("dev-bypass") || token.equals("dev-bypass-token") || token.startsWith("1.y56SNs"))) {
             log.info("Turnstile development/test token accepted.");
             return true;
         }

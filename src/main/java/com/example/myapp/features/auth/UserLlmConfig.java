@@ -1,5 +1,6 @@
 package com.example.myapp.features.auth;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -31,6 +32,7 @@ public class UserLlmConfig {
     @Column(name = "base_url", nullable = false)
     private String baseUrl = "https://api.openai.com/v1";
 
+    @JsonIgnore
     @Column(name = "api_key_encrypted", nullable = false, length = 500)
     private String apiKeyEncrypted;
 
