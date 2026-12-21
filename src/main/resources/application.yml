@@ -24,6 +24,12 @@ spring:
           starttls:
             enable: true
 
+springdotenv:
+  enabled: true
+  filename: .env
+  directory: .
+  ignore-if-missing: true
+
 server:
   port: 8080
   servlet:
@@ -37,8 +43,8 @@ app:
   forgot-password:
     expiry-minutes: ${FORGOT_PASSWORD_EXPIRY_MINUTES:30}
   jwt:
-    secret: ${APP_JWT_SECRET:}
-    expiration-ms: 86400000 # 24 hours
+    secret: ${APP_JWT_SECRET:${JWT_SECRET:}}
+    expiration-ms: ${APP_JWT_EXPIRATION_MS:${JWT_EXPIRATION_MS:86400000}}
   upload:
     dir: uploads
   llm-config:
