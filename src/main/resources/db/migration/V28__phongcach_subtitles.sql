@@ -1,0 +1,2 @@
+ALTER TABLE style_scenes ADD COLUMN IF NOT EXISTS subtitle_enabled BOOLEAN DEFAULT TRUE NOT NULL;
+ALTER TABLE style_scenes ADD COLUMN IF NOT EXISTS subtitle_config_json TEXT;

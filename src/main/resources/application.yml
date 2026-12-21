@@ -1,0 +1,85 @@
+spring:
+  application:
+    name: leonix-server
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    baseline-version: 2
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:prod}
+  servlet:
+    multipart:
+      max-file-size: 550MB
+      max-request-size: 550MB
+  mail:
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+
+server:
+  port: 8080
+  servlet:
+    context-path: /api
+
+app:
+  public-base-url: ${APP_PUBLIC_BASE_URL:}
+  frontend-url: ${APP_FRONTEND_URL:http://localhost:3000}
+  forgot-password:
+    expiry-minutes: ${FORGOT_PASSWORD_EXPIRY_MINUTES:30}
+  jwt:
+    secret: ${APP_JWT_SECRET:}
+    expiration-ms: 86400000 # 24 hours
+
+  upload:
+    dir: uploads
+  llm-config:
+    encryption-password: ${LLM_CONFIG_ENCRYPTION_PASSWORD:}
+    encryption-salt: ${LLM_CONFIG_ENCRYPTION_SALT:}
+  ffmpeg:
+    enabled: ${FFMPEG_ENABLED:true}
+    path: ${FFMPEG_PATH:ffmpeg}
+    ffprobe-path: ${FFPROBE_PATH:ffprobe}
+    timeout-seconds: ${FFMPEG_TIMEOUT_SECONDS:120}
+  marketing:
+    pexels-api-key: ${PEXELS_API_KEY:}
+  social:
+    yt-dlp-path: ${YT_DLP_PATH:}
+  payment:
+    bank-code: ${PAYMENT_BANK_CODE:MBBank}
+    account-number: ${PAYMENT_ACCOUNT_NUMBER:9615129999}
+    account-name: ${PAYMENT_ACCOUNT_NAME:LEONIX STUDIO}
+    sepay-api-key: ${SEPAY_API_KEY:}
+    expire-minutes: ${PAYMENT_EXPIRE_MINUTES:30}
+
+cloudflare:
+  turnstile:
+    enabled: ${CHATBOT_TURNSTILE_ENABLED:true}
+    secret-key: ${CLOUDFLARE_TURNSTILE_SECRET_KEY:}
+    siteverify-url: https://challenges.cloudflare.com/turnstile/v0/siteverify
+    allow-dev-bypass: ${TURNSTILE_ALLOW_DEV_BYPASS:false}
+
+google:
+  client-id: ${GOOGLE_CLIENT_ID:}
+  client-secret: ${GOOGLE_CLIENT_SECRET:}
+  scope: openid, profile, email
+  redirect-uri: "{baseUrl}/api/auth/oauth2/callback/{registrationId}"
+
+mail:
+  host: ${MAIL_HOST:smtp.gmail.com}
+  port: ${MAIL_PORT:587}
+  username: ${MAIL_USERNAME:}
+  password: ${MAIL_PASSWORD:}
+  properties:
+    mail:
+      smtp:
+        auth: true
+        starttls:
+          enable: true
