@@ -38,7 +38,7 @@ public class OutboundUrlValidator {
         String lower = host.trim().toLowerCase(Locale.ROOT);
         if (allowTestHosts && (lower.equals("localhost") || lower.endsWith(".localhost")
                 || lower.endsWith(".local") || lower.endsWith(".internal")
-                || lower.endsWith(".test"))) {
+                || lower.endsWith(".test") || lower.endsWith(".example.com"))) {
             return true;
         }
         if (lower.equals("localhost") || lower.endsWith(".localhost")
