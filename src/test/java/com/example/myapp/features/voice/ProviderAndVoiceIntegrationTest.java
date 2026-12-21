@@ -1,5 +1,6 @@
 package com.example.myapp.features.voice;
 
+import com.example.myapp.config.OutboundUrlValidator;
 import com.example.myapp.features.admin.AdminService;
 import com.example.myapp.features.admin.dto.AdminBulkUpdateProvidersRequest;
 import com.example.myapp.features.admin.dto.AdminModelRequest;
@@ -49,6 +50,9 @@ class ProviderAndVoiceIntegrationTest {
 
     @Autowired
     private VoiceService voiceService;
+
+    @Autowired
+    private OutboundUrlValidator outboundUrlValidator;
 
     @Autowired
     private MockMvc mockMvc;
@@ -138,7 +142,8 @@ class ProviderAndVoiceIntegrationTest {
 
         // 4. Bulk Upsert + Sync Endpoint Merge into created provider
         RestTemplate mockRt = new RestTemplate();
-        AdminVoiceService adminVoiceSvc = new AdminVoiceService(aiProviderRepository, aiVoiceRepository, mockRt, new ObjectMapper(), new com.example.myapp.config.OutboundUrlValidator());
+        AdminVoiceService adminVoiceSvc = new AdminVoiceService(
+                aiProviderRepository, aiVoiceRepository, mockRt, new ObjectMapper(), outboundUrlValidator);
 
         AdminBulkVoicesResponse bulkRes = adminVoiceSvc.bulkVoices("custom-tts", AdminBulkVoicesRequest.builder()
                 .action("UPSERT")

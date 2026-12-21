@@ -294,7 +294,10 @@ public class WorkspaceRunService {
                 .costCredits(run.getCostCredits())
                 .refunded(run.getRefunded())
                 .errorMessage("FAILED".equalsIgnoreCase(run.getStatus())
-                        ? PublicErrorMessages.GENERATION_FAILED
+                        ? PublicErrorMessages.safeExceptionMessage(
+                                run.getErrorMessage(),
+                                PublicErrorMessages.GENERATION_FAILED
+                        )
                         : null)
                 .availableBalance(availableBalance)
                 .createdAt(run.getCreatedAt())

@@ -4,6 +4,7 @@ import com.example.myapp.config.jwt.JwtUtils;
 import com.example.myapp.features.admin.AdminService;
 import com.example.myapp.features.admin.dto.AdminDispatchGroupRequest;
 import com.example.myapp.features.admin.dto.AdminModelRequest;
+import com.example.myapp.features.admin.dto.AdminPricingRequest;
 import com.example.myapp.features.admin.dto.AdminUpstreamEndpointRequest;
 import com.example.myapp.features.auth.User;
 import com.example.myapp.features.auth.UserRepository;
@@ -78,7 +79,19 @@ class RequestAuditIntegrationTest {
         wallet.setBalance(new BigDecimal("100000.00"));
         wallet.setReserved(BigDecimal.ZERO);
         walletRepository.save(wallet);
-        jwtToken = jwtUtils.generateToken(adminUser.getEmail(), Map.of("role", "ROLE_ADMIN"));
+        jwtToken = jwtUtils.generateToken(adminUser.getEmail(), Map.of("role", "ADMIN", "tokenVersion", adminUser.getTokenVersion(), "userId", adminUser.getId()));
+    }
+
+    private void addPricing(String modelId, String capability, String resolution, String duration) {
+        adminService.savePricing(AdminPricingRequest.builder()
+                .modelId(modelId)
+                .capabilityCode(capability)
+                .resolution(resolution)
+                .duration(duration)
+                .priceUnit("PER_CALL")
+                .sellPrice(new BigDecimal("10.00"))
+                .costPrice(new BigDecimal("1.00"))
+                .build());
     }
 
     @Test
@@ -113,6 +126,7 @@ class RequestAuditIntegrationTest {
                 .isActive(true)
                 .isMaintenance(false)
                 .build());
+        addPricing(modelId, "t2i", "1k", null);
 
         mockServer.expect(requestTo("https://api.audit-img.test/v1/images?key=sk-test-img-123456"))
                 .andExpect(method(HttpMethod.POST))
@@ -211,6 +225,7 @@ class RequestAuditIntegrationTest {
                 .isActive(true)
                 .isMaintenance(false)
                 .build());
+        addPricing(modelId, "t2v", "720p", "8s");
 
         mockServer.expect(requestTo("https://api.audit-vid.test/v1/videos"))
                 .andExpect(method(HttpMethod.POST))
@@ -296,6 +311,7 @@ class RequestAuditIntegrationTest {
                 .isActive(true)
                 .isMaintenance(false)
                 .build());
+        addPricing(modelId, "t2v", "720p", "5s");
 
         String legacyJobUuid = "job_legacy_" + uniq;
         // Persist a linked AiJob directly without audit columns, plus a legacy AiRequestHistory row

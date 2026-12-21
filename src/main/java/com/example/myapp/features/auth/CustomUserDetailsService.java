@@ -9,6 +9,7 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 
 import java.util.Collections;
+import java.util.Locale;
 
 @Service
 @RequiredArgsConstructor
@@ -27,10 +28,14 @@ public class CustomUserDetailsService implements UserDetailsService {
                 });
 
         boolean active = "ACTIVE".equalsIgnoreCase(user.getStatus());
+        String role = user.getRole() == null ? "" : user.getRole().trim().toUpperCase(Locale.ROOT);
+        if (role.startsWith("ROLE_")) {
+            role = role.substring("ROLE_".length());
+        }
         return org.springframework.security.core.userdetails.User
                 .withUsername(user.getEmail())
                 .password(user.getPassword())
-                .authorities(Collections.singletonList(new SimpleGrantedAuthority("ROLE_" + user.getRole())))
+                .authorities(Collections.singletonList(new SimpleGrantedAuthority("ROLE_" + role)))
                 .disabled(!active)
                 .build();
     }
