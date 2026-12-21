@@ -373,7 +373,7 @@ public class WorkspaceRunService {
                     targetStatus,
                     targetStage,
                     null,
-                    PublicErrorMessages.GENERATION_FAILED,
+                    errorMessage,
                     shouldRefund,
                     LocalDateTime.now()
             );

@@ -36,9 +36,14 @@ public class OutboundUrlValidator {
     public boolean isPublicHost(String host) {
         if (host == null || host.isBlank()) return false;
         String lower = host.trim().toLowerCase(Locale.ROOT);
-        if (!allowTestHosts && (lower.equals("localhost") || lower.endsWith(".localhost")
+        if (allowTestHosts && (lower.equals("localhost") || lower.endsWith(".localhost")
                 || lower.endsWith(".local") || lower.endsWith(".internal")
-                || lower.endsWith(".test") || !lower.contains("."))) {
+                || lower.endsWith(".test"))) {
+            return true;
+        }
+        if (lower.equals("localhost") || lower.endsWith(".localhost")
+                || lower.endsWith(".local") || lower.endsWith(".internal")
+                || lower.endsWith(".test") || !lower.contains(".")) {
             return false;
         }
         try {
