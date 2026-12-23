@@ -4,6 +4,7 @@ import com.example.myapp.features.auth.User;
 import com.example.myapp.features.generator.AiJobService;
 import com.example.myapp.features.generator.FfmpegMediaService;
 import com.example.myapp.features.generator.dto.AiJobResponse;
+import com.example.myapp.features.upload.MediaOwnershipService;
 import com.example.myapp.features.tools.dto.FreeMediaToolsDtos.StitchRequest;
 import com.example.myapp.features.tools.dto.FreeMediaToolsDtos.StitchResponse;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +20,7 @@ public class FreeMediaToolsService {
 
     private final FfmpegMediaService ffmpegMediaService;
     private final AiJobService aiJobService;
+    private final MediaOwnershipService mediaOwnershipService;
 
     public StitchResponse stitchVideos(User user, StitchRequest req) {
         if (req == null || req.getClipUrls() == null || req.getClipUrls().size() < 2) {
@@ -31,6 +33,10 @@ public class FreeMediaToolsService {
         if (cleanUrls.size() < 2) {
             throw new IllegalArgumentException("Cần ít nhất 2 URL video hợp lệ để ghép.");
         }
+        if (cleanUrls.size() > 32) {
+            throw new IllegalArgumentException("Tối đa 32 clip cho mỗi lần ghép.");
+        }
+        cleanUrls.forEach(url -> mediaOwnershipService.requireReadable(user, url));
 
         String ratio = req.getAspectRatio() != null && !req.getAspectRatio().isBlank()
                 ? req.getAspectRatio().trim() : "9:16";

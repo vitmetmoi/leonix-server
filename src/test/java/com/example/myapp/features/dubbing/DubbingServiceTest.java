@@ -93,7 +93,8 @@ class DubbingServiceTest {
                 llmHelper,
                 walletService,
                 new RestTemplate(),
-                new ObjectMapper()
+                new ObjectMapper(),
+                mock(com.example.myapp.features.upload.MediaOwnershipService.class)
         );
 
         User user = User.builder().id(1L).email("dub@test.com").build();

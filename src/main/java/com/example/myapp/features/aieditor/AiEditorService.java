@@ -10,6 +10,7 @@ import com.example.myapp.features.marketing.MarketingConfigService;
 import com.example.myapp.features.marketing.MarketingFeatureConfig;
 import com.example.myapp.features.marketing.MarketingLlmHelper;
 import com.example.myapp.features.script.ScriptLlmClient;
+import com.example.myapp.features.upload.MediaOwnershipService;
 import com.example.myapp.features.voice.VoiceService;
 import com.example.myapp.features.voice.dto.VoiceSynthesizeRequest;
 import com.example.myapp.features.voice.dto.VoiceSynthesizeResponse;
@@ -39,6 +40,7 @@ public class AiEditorService {
     private final WalletService walletService;
     private final AiJobService aiJobService;
     private final ObjectMapper objectMapper;
+    private final MediaOwnershipService mediaOwnershipService;
 
     public AiEditorConfigDto getConfig() {
         MarketingFeatureConfig cfg = marketingConfigService.getOrCreateConfig();
@@ -215,6 +217,12 @@ public class AiEditorService {
                 || req.getEdl() == null || req.getEdl().isEmpty()) {
             throw new IllegalArgumentException("Thiếu danh sách media hoặc kịch bản phân cảnh EDL.");
         }
+        if (req.getEdl().size() > 32) {
+            throw new IllegalArgumentException("Tối đa 32 phân cảnh cho mỗi lần dựng.");
+        }
+        req.getSourceMedia().forEach(media -> {
+            if (media != null) mediaOwnershipService.requireReadable(user, media.getUrl());
+        });
 
         List<FfmpegMediaService.AiEditorClipSpec> clipSpecs = new ArrayList<>();
         BigDecimal totalVoiceCost = BigDecimal.ZERO;

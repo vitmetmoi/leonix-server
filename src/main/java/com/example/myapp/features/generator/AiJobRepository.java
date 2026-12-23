@@ -28,6 +28,9 @@ public interface AiJobRepository extends JpaRepository<AiJob, Long> {
 
     List<AiJob> findByJobUuidInAndUserId(List<String> jobUuids, Long userId);
 
+    @Query("SELECT j.outputMediaUrl FROM AiJob j WHERE j.user.id = :userId AND j.outputMediaUrl IS NOT NULL")
+    List<String> findOutputMediaUrlsByUserId(@Param("userId") Long userId);
+
     List<AiJob> findByJobUuidIn(Collection<String> jobUuids);
 
     List<AiJob> findByStatusInAndWorkerTaskIdIsNotNull(List<String> statuses);

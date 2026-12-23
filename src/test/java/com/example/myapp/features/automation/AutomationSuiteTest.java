@@ -162,7 +162,8 @@ class AutomationSuiteTest {
                 .thenReturn(AiJobResponse.builder().jobUuid("job_ed_1").build());
 
         AiEditorService service = new AiEditorService(
-                projRepo, cfgSvc, llmHelper, ffmpeg, voiceService, walletService, aiJobService, objectMapper
+                projRepo, cfgSvc, llmHelper, ffmpeg, voiceService, walletService, aiJobService, objectMapper,
+                mock(com.example.myapp.features.upload.MediaOwnershipService.class)
         );
         User user = User.builder().id(12L).email("ed@test.com").build();
         List<AiEditorMediaInput> inputs = List.of(

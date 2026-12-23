@@ -17,6 +17,64 @@ class FfmpegMediaServiceTest {
     Path tempDir;
 
     @Test
+    void boundsFfmpegDiagnosticTail() throws Exception {
+        FfmpegMediaService.TailOutputStream tail = new FfmpegMediaService.TailOutputStream(64);
+        tail.write("prefix that should be discarded ".getBytes());
+        tail.write("important final diagnostic".repeat(10).getBytes());
+
+        String output = tail.toString();
+        assertTrue(output.length() <= 100);
+        assertTrue(output.contains("important final diagnostic"));
+        assertTrue(output.contains("output truncated"));
+    }
+
+    @Test
+    void rejectsTooManyStitchInputsBeforeRunningFfmpeg() {
+        FfmpegMediaService service = new FfmpegMediaService(
+                new RestTemplate(), tempDir.toString(), true, "ffmpeg", "ffprobe", 60,
+                2, 600.0, 2, (cmd, timeout) -> {
+                    fail("FFmpeg must not run for an oversized input list");
+                    return new FfmpegMediaService.CommandResult(0, "");
+                }
+        );
+
+        FfmpegMediaService.MixOutcome result = service.stitchClipsToFile(
+                List.of("/uploads/media/a.mp4", "/uploads/media/b.mp4", "/uploads/media/c.mp4"),
+                "16:9", false, "too_many"
+        );
+
+        assertFalse(result.success());
+        assertTrue(result.errorMessage().contains("tối đa 2"));
+    }
+
+    @Test
+    void rejectsStitchWhenAggregateDurationExceedsConfiguredLimit() throws Exception {
+        Path mediaDir = Files.createDirectories(tempDir.resolve("media"));
+        Files.write(mediaDir.resolve("a.mp4"), new byte[2048]);
+        Files.write(mediaDir.resolve("b.mp4"), new byte[2048]);
+        FfmpegMediaService service = new FfmpegMediaService(
+                new RestTemplate(), tempDir.toString(), true, "ffmpeg", "ffprobe", 60,
+                32, 5.0, 2, (cmd, timeout) -> {
+                    String joined = String.join(" ", cmd);
+                    if (cmd.contains("-version")) return new FfmpegMediaService.CommandResult(0, "ok");
+                    if (joined.contains("stream=width,height")) return new FfmpegMediaService.CommandResult(0, "1280x720");
+                    if (joined.contains("stream=codec_type")) return new FfmpegMediaService.CommandResult(0, "audio");
+                    if (joined.contains("format=duration")) return new FfmpegMediaService.CommandResult(0, "4.0");
+                    Files.write(Path.of(cmd.get(cmd.size() - 1)), new byte[2048]);
+                    return new FfmpegMediaService.CommandResult(0, "");
+                }
+        );
+
+        FfmpegMediaService.MixOutcome result = service.stitchClipsToFile(
+                List.of("/uploads/media/a.mp4", "/uploads/media/b.mp4"), "16:9", false, "too_long"
+        );
+
+        assertFalse(result.success());
+        assertFalse(result.errorMessage().contains("600"));
+        assertTrue(result.errorMessage().contains("5 giây"));
+    }
+
+    @Test
     void mixBackgroundMusic_usesNormalizeZeroWhenSourceVideoHasAudio() throws Exception {
         Path mediaDir = Files.createDirectories(tempDir.resolve("media"));
         Path musicDir = Files.createDirectories(tempDir.resolve("music"));

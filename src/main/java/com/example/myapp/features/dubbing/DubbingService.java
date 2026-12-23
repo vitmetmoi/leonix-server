@@ -14,6 +14,7 @@ import com.example.myapp.features.voice.dto.VoiceQuoteRequest;
 import com.example.myapp.features.voice.dto.VoiceQuoteResponse;
 import com.example.myapp.features.voice.dto.VoiceSynthesizeRequest;
 import com.example.myapp.features.voice.dto.VoiceSynthesizeResponse;
+import com.example.myapp.features.upload.MediaOwnershipService;
 import com.example.myapp.features.wallet.Wallet;
 import com.example.myapp.features.wallet.WalletService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -58,6 +59,7 @@ public class DubbingService {
     private final WalletService walletService;
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper;
+    private final MediaOwnershipService mediaOwnershipService;
 
     private record SttEndpointConfig(String endpointUrl, String apiKey, String modelName, BigDecimal costPerMinute) {}
 
@@ -319,8 +321,19 @@ public class DubbingService {
         if (req.getMediaUrl() == null || req.getMediaUrl().isBlank()) {
             throw new IllegalArgumentException("Thiếu video/audio nguồn để lồng tiếng.");
         }
+        mediaOwnershipService.requireReadable(user, req.getMediaUrl());
         String mode = normalizeMode(req.getMode());
         List<DubSegmentDto> segments = req.getSegments() != null ? req.getSegments() : List.of();
+        if (segments.size() > 32) {
+            throw new IllegalArgumentException("Tối đa 32 đoạn thoại cho mỗi lần dựng.");
+        }
+        double totalSegmentDuration = segments.stream()
+                .filter(Objects::nonNull)
+                .mapToDouble(s -> Math.max(0.3, s.getEndSec() - s.getStartSec()))
+                .sum();
+        if (totalSegmentDuration > 600.0) {
+            throw new IllegalArgumentException("Tổng thời lượng đoạn thoại vượt quá 600 giây.");
+        }
         boolean exportSrt = Boolean.TRUE.equals(req.getExportSrt());
         String lang = (req.getTargetLanguage() != null && !req.getTargetLanguage().isBlank())
                 ? req.getTargetLanguage().trim() : "vi";

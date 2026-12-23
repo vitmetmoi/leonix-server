@@ -44,6 +44,9 @@ app:
     path: ${FFMPEG_PATH:ffmpeg}
     ffprobe-path: ${FFPROBE_PATH:ffprobe}
     timeout-seconds: ${FFMPEG_TIMEOUT_SECONDS:120}
+    max-inputs: ${FFMPEG_MAX_INPUTS:32}
+    max-total-duration-seconds: ${FFMPEG_MAX_TOTAL_DURATION_SECONDS:600}
+    max-concurrent-commands: ${FFMPEG_MAX_CONCURRENT_COMMANDS:2}
   marketing:
     pexels-api-key: ${PEXELS_API_KEY:}
   social:

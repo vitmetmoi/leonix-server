@@ -7,7 +7,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
@@ -31,6 +30,9 @@ public class FfmpegMediaService {
 
     private static final double MIN_ACTIVE_VOLUME = 0.005;
     private static final double DEFAULT_DURATION_SECONDS = 8.0;
+    private static final int DEFAULT_MAX_INPUTS = 32;
+    private static final double DEFAULT_MAX_TOTAL_DURATION_SECONDS = 600.0;
+    private static final int DEFAULT_MAX_COMMAND_OUTPUT_BYTES = 64 * 1024;
 
     private final RestTemplate restTemplate;
     private final String uploadDir;
@@ -38,6 +40,9 @@ public class FfmpegMediaService {
     private final String configuredFfmpegPath;
     private final String configuredFfprobePath;
     private final long timeoutSeconds;
+    private final int maxInputs;
+    private final double maxTotalDurationSeconds;
+    private final java.util.concurrent.Semaphore commandSlots;
     private final CommandRunner commandRunner;
 
     private volatile String cachedFfmpegBinary;
@@ -51,7 +56,10 @@ public class FfmpegMediaService {
             @Value("${app.ffmpeg.enabled:true}") boolean ffmpegEnabled,
             @Value("${app.ffmpeg.path:ffmpeg}") String configuredFfmpegPath,
             @Value("${app.ffmpeg.ffprobe-path:ffprobe}") String configuredFfprobePath,
-            @Value("${app.ffmpeg.timeout-seconds:120}") long timeoutSeconds
+            @Value("${app.ffmpeg.timeout-seconds:120}") long timeoutSeconds,
+            @Value("${app.ffmpeg.max-inputs:32}") int maxInputs,
+            @Value("${app.ffmpeg.max-total-duration-seconds:600}") double maxTotalDurationSeconds,
+            @Value("${app.ffmpeg.max-concurrent-commands:2}") int maxConcurrentCommands
     ) {
         this(
                 restTemplate,
@@ -60,6 +68,9 @@ public class FfmpegMediaService {
                 configuredFfmpegPath,
                 configuredFfprobePath,
                 timeoutSeconds,
+                maxInputs,
+                maxTotalDurationSeconds,
+                maxConcurrentCommands,
                 FfmpegMediaService::executeOsCommand
         );
     }
@@ -73,12 +84,31 @@ public class FfmpegMediaService {
             long timeoutSeconds,
             CommandRunner commandRunner
     ) {
+        this(restTemplate, uploadDir, ffmpegEnabled, configuredFfmpegPath, configuredFfprobePath,
+                timeoutSeconds, DEFAULT_MAX_INPUTS, DEFAULT_MAX_TOTAL_DURATION_SECONDS, 2, commandRunner);
+    }
+
+    FfmpegMediaService(
+            RestTemplate restTemplate,
+            String uploadDir,
+            boolean ffmpegEnabled,
+            String configuredFfmpegPath,
+            String configuredFfprobePath,
+            long timeoutSeconds,
+            int maxInputs,
+            double maxTotalDurationSeconds,
+            int maxConcurrentCommands,
+            CommandRunner commandRunner
+    ) {
         this.restTemplate = restTemplate;
         this.uploadDir = (uploadDir == null || uploadDir.isBlank()) ? "uploads" : uploadDir;
         this.ffmpegEnabled = ffmpegEnabled;
         this.configuredFfmpegPath = configuredFfmpegPath;
         this.configuredFfprobePath = configuredFfprobePath;
         this.timeoutSeconds = Math.max(15L, timeoutSeconds);
+        this.maxInputs = Math.max(1, maxInputs);
+        this.maxTotalDurationSeconds = Math.max(1.0, maxTotalDurationSeconds);
+        this.commandSlots = new java.util.concurrent.Semaphore(Math.max(1, maxConcurrentCommands));
         this.commandRunner = commandRunner;
     }
 
@@ -271,7 +301,7 @@ public class FfmpegMediaService {
                     tmpOut.toString()
             );
 
-            CommandResult res = commandRunner.run(cmd, timeoutSeconds);
+            CommandResult res = runCommand(cmd, timeoutSeconds);
             if (res.exitCode() != 0 || !Files.isRegularFile(tmpOut) || Files.size(tmpOut) < 1024) {
                 log.warn("FFmpeg audio mix failed (exit={}): {}", res.exitCode(), res.output());
                 return MixOutcome.fail("FFmpeg mix thất bại: " + truncate(res.output(), 220));
@@ -305,11 +335,15 @@ public class FfmpegMediaService {
         if (sceneVideoUrls == null || sceneVideoUrls.isEmpty()) {
             return MixOutcome.fail("Chưa có cảnh video hoàn thành để ghép");
         }
+        if (sceneVideoUrls.size() > maxInputs) {
+            return MixOutcome.fail("Quá nhiều cảnh video (tối đa " + maxInputs + ")");
+        }
         if (!isAvailable()) {
             return MixOutcome.fail("FFmpeg / FFprobe binary chưa sẵn sàng trên máy chủ");
         }
 
         List<Path> scenePaths = new ArrayList<>();
+        double totalSceneDuration = 0.0;
         try {
             for (String url : sceneVideoUrls) {
                 Path resolved = resolveOrCacheInputMedia(url);
@@ -355,7 +389,12 @@ public class FfmpegMediaService {
 
             List<VideoStreamInfo> infos = new ArrayList<>();
             for (Path scenePath : scenePaths) {
-                infos.add(inspectVideo(scenePath));
+                VideoStreamInfo info = inspectVideo(scenePath);
+                infos.add(info);
+                totalSceneDuration += info.durationSeconds() > 0 ? info.durationSeconds() : DEFAULT_DURATION_SECONDS;
+                if (totalSceneDuration > maxTotalDurationSeconds) {
+                    return MixOutcome.fail("Tổng thời lượng video vượt quá giới hạn " + (long) maxTotalDurationSeconds + " giây");
+                }
             }
 
             boolean canFastCopyConcat = areUniformStreams(infos) && runFastConcat(scenePaths, concatListTmp, concatRawTmp);
@@ -510,7 +549,7 @@ public class FfmpegMediaService {
                 "-movflags", "+faststart",
                 concatRawTmp.toString()
         );
-        CommandResult res = commandRunner.run(cmd, timeoutSeconds);
+        CommandResult res = runCommand(cmd, timeoutSeconds);
         return res.exitCode() == 0 && Files.isRegularFile(concatRawTmp) && Files.size(concatRawTmp) > 1024;
     }
 
@@ -597,7 +636,7 @@ public class FfmpegMediaService {
         cmd.add("+faststart");
         cmd.add(concatRawTmp.toString());
 
-        CommandResult res = commandRunner.run(cmd, timeoutSeconds);
+        CommandResult res = runCommand(cmd, timeoutSeconds);
         if (res.exitCode() != 0) {
             log.warn("FFmpeg normalized concat failed (exit={}): {}", res.exitCode(), res.output());
             return false;
@@ -627,7 +666,7 @@ public class FfmpegMediaService {
         double duration = DEFAULT_DURATION_SECONDS;
 
         try {
-            CommandResult videoRes = commandRunner.run(
+            CommandResult videoRes = runCommand(
                     List.of(ffprobe, "-v", "error", "-select_streams", "v:0",
                             "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", videoPath.toString()),
                     15
@@ -643,7 +682,7 @@ public class FfmpegMediaService {
         }
 
         try {
-            CommandResult audioRes = commandRunner.run(
+            CommandResult audioRes = runCommand(
                     List.of(ffprobe, "-v", "error", "-select_streams", "a",
                             "-show_entries", "stream=codec_type", "-of", "csv=p=0", videoPath.toString()),
                     15
@@ -653,7 +692,7 @@ public class FfmpegMediaService {
         }
 
         try {
-            CommandResult durRes = commandRunner.run(
+            CommandResult durRes = runCommand(
                     List.of(ffprobe, "-v", "error", "-show_entries", "format=duration",
                             "-of", "csv=p=0", videoPath.toString()),
                     15
@@ -672,7 +711,7 @@ public class FfmpegMediaService {
             return false;
         }
         try {
-            CommandResult res = commandRunner.run(List.of(binary, "-version"), 10);
+            CommandResult res = runCommand(List.of(binary, "-version"), 10);
             return res.exitCode() == 0;
         } catch (Exception ex) {
             return false;
@@ -739,10 +778,22 @@ public class FfmpegMediaService {
 
     private boolean probeBinaryDirect(String cmd) {
         try {
-            CommandResult res = commandRunner.run(List.of(cmd, "-version"), 5);
+            CommandResult res = runCommand(List.of(cmd, "-version"), 5);
             return res.exitCode() == 0;
         } catch (Exception ex) {
             return false;
+        }
+    }
+
+    private CommandResult runCommand(List<String> command, long timeoutSec) throws IOException, InterruptedException {
+        boolean acquired = commandSlots.tryAcquire(Math.max(1L, timeoutSec), TimeUnit.SECONDS);
+        if (!acquired) {
+            return new CommandResult(-1, "FFmpeg command capacity is busy");
+        }
+        try {
+            return commandRunner.run(command, timeoutSec);
+        } finally {
+            commandSlots.release();
         }
     }
 
@@ -751,10 +802,14 @@ public class FfmpegMediaService {
         ProcessBuilder pb = new ProcessBuilder(command);
         pb.redirectErrorStream(true);
         Process process = pb.start();
-        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        TailOutputStream buffer = new TailOutputStream(DEFAULT_MAX_COMMAND_OUTPUT_BYTES);
         Thread reader = new Thread(() -> {
             try (InputStream is = process.getInputStream()) {
-                is.transferTo(buffer);
+                byte[] chunk = new byte[8192];
+                int read;
+                while ((read = is.read(chunk)) >= 0) {
+                    buffer.write(chunk, 0, read);
+                }
             } catch (IOException ignored) {
             }
         });
@@ -765,10 +820,50 @@ public class FfmpegMediaService {
         if (!finished) {
             process.destroyForcibly();
             reader.join(2000);
-            return new CommandResult(-1, "Command timed out after " + timeoutSec + "s");
+            return new CommandResult(-1, "Command timed out after " + timeoutSec + "s\n" + buffer);
         }
         reader.join(2000);
-        return new CommandResult(process.exitValue(), buffer.toString(StandardCharsets.UTF_8));
+        return new CommandResult(process.exitValue(), buffer.toString());
+    }
+
+    static final class TailOutputStream extends java.io.OutputStream {
+        private final int maxBytes;
+        private final java.io.ByteArrayOutputStream data;
+        private long droppedBytes;
+
+        TailOutputStream(int maxBytes) {
+            this.maxBytes = maxBytes;
+            this.data = new java.io.ByteArrayOutputStream(maxBytes);
+        }
+
+        @Override
+        public synchronized void write(int b) {
+            if (data.size() < maxBytes) data.write(b);
+            else { data.write(b); trim(); }
+        }
+
+        @Override
+        public synchronized void write(byte[] bytes, int off, int len) {
+            if (len <= 0) return;
+            data.write(bytes, off, len);
+            trim();
+        }
+
+        private void trim() {
+            byte[] current = data.toByteArray();
+            if (current.length > maxBytes) {
+                int keep = Math.max(0, maxBytes - 32);
+                data.reset();
+                data.write(current, current.length - keep, keep);
+                droppedBytes += current.length - keep;
+            }
+        }
+
+        @Override
+        public synchronized String toString() {
+            String prefix = droppedBytes > 0 ? "[output truncated; tail follows]\\n" : "";
+            return prefix + data.toString(StandardCharsets.UTF_8);
+        }
     }
 
     private static double clampVolume(double vol) {
@@ -856,7 +951,7 @@ public class FfmpegMediaService {
                 "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
                 wavOut.toString()
         );
-        CommandResult res = commandRunner.run(cmd, timeoutSeconds);
+        CommandResult res = runCommand(cmd, timeoutSeconds);
         if (res.exitCode() != 0 || !Files.isRegularFile(wavOut) || Files.size(wavOut) < 256) {
             deleteQuietly(wavOut);
             throw new IllegalStateException("Tách âm thanh STT thất bại: " + truncate(res.output(), 200));
@@ -900,6 +995,16 @@ public class FfmpegMediaService {
             int targetH = dims[1];
 
             List<DubAudioSegment> segments = spec.segments() != null ? spec.segments() : List.of();
+            if (segments.size() > maxInputs) {
+                return MixOutcome.fail("Quá nhiều đoạn thoại (tối đa " + maxInputs + ")");
+            }
+            double segmentDuration = segments.stream()
+                    .filter(Objects::nonNull)
+                    .mapToDouble(s -> Math.max(0.3, s.endSec() - s.startSec()))
+                    .sum();
+            if (segmentDuration > maxTotalDurationSeconds) {
+                return MixOutcome.fail("Tổng thời lượng đoạn thoại vượt quá giới hạn " + (long) maxTotalDurationSeconds + " giây");
+            }
             String mode = spec.mode() != null ? spec.mode().trim().toUpperCase(Locale.ROOT) : "DUB";
             boolean isSubOnly = "SUBTITLE_ONLY".equals(mode);
 
@@ -1077,7 +1182,7 @@ public class FfmpegMediaService {
             cmd.add("+faststart");
             cmd.add(tmpOut.toString());
 
-            CommandResult res = commandRunner.run(cmd, Math.max(timeoutSeconds, 180L));
+            CommandResult res = runCommand(cmd, Math.max(timeoutSeconds, 180L));
             if (res.exitCode() != 0 || !Files.isRegularFile(tmpOut) || Files.size(tmpOut) < 1024) {
                 return MixOutcome.fail("FFmpeg xuất video lồng tiếng thất bại: " + truncate(res.output(), 220));
             }
@@ -1262,6 +1367,9 @@ public class FfmpegMediaService {
         if (!ffmpegEnabled || !isAvailable()) {
             return MixOutcome.fail("FFmpeg chưa sẵn sàng trên máy chủ");
         }
+        if (audioUrls != null && audioUrls.size() > maxInputs) {
+            return MixOutcome.fail("Quá nhiều đoạn âm thanh (tối đa " + maxInputs + ")");
+        }
         double safeDuration = Math.max(2.0, Math.min(600.0, durationSeconds > 0 ? durationSeconds : 8.0));
         Path mediaDir = getUploadRoot().resolve("media").normalize();
         try {
@@ -1391,7 +1499,7 @@ public class FfmpegMediaService {
             cmd.add("+faststart");
             cmd.add(tmpOut.toString());
 
-            CommandResult res = commandRunner.run(cmd, timeoutSeconds);
+            CommandResult res = runCommand(cmd, timeoutSeconds);
             if (res.exitCode() != 0 || !Files.isRegularFile(tmpOut) || Files.size(tmpOut) < 1024) {
                 return MixOutcome.fail("FFmpeg render thất bại: " + truncate(res.output(), 220));
             }
@@ -1417,6 +1525,9 @@ public class FfmpegMediaService {
     public MixOutcome mergeDialogueAudio(List<String> audioUrls, double pauseSeconds, String outputStem) {
         if (!ffmpegEnabled || !isAvailable()) {
             return MixOutcome.fail("FFmpeg chưa sẵn sàng trên máy chủ");
+        }
+        if (audioUrls != null && audioUrls.size() > maxInputs) {
+            return MixOutcome.fail("Quá nhiều đoạn thoại (tối đa " + maxInputs + ")");
         }
         List<Path> paths = collectLocalAudioPaths(audioUrls);
         if (paths.isEmpty()) {
@@ -1483,7 +1594,7 @@ public class FfmpegMediaService {
             }
             cmd.add(tmpOut.toString());
 
-            CommandResult res = commandRunner.run(cmd, timeoutSeconds);
+            CommandResult res = runCommand(cmd, timeoutSeconds);
             if (res.exitCode() != 0 || !Files.isRegularFile(tmpOut) || Files.size(tmpOut) < 256) {
                 return MixOutcome.fail("FFmpeg ghép hội thoại thất bại: " + truncate(res.output(), 220));
             }
@@ -1561,7 +1672,7 @@ public class FfmpegMediaService {
         cmd.add("192k");
         cmd.add(builtVoice.toString());
 
-        CommandResult res = commandRunner.run(cmd, timeoutSeconds);
+        CommandResult res = runCommand(cmd, timeoutSeconds);
         return res.exitCode() == 0 && Files.isRegularFile(builtVoice) && Files.size(builtVoice) > 256;
     }
 
@@ -1708,6 +1819,9 @@ public class FfmpegMediaService {
         if (spec == null || spec.clips() == null || spec.clips().isEmpty()) {
             return MixOutcome.fail("Chưa có phân cảnh nào trong timeline để dựng.");
         }
+        if (spec.clips().size() > maxInputs) {
+            return MixOutcome.fail("Quá nhiều phân cảnh (tối đa " + maxInputs + ")");
+        }
         if (!isAvailable()) {
             return MixOutcome.fail("FFmpeg / FFprobe binary chưa sẵn sàng trên máy chủ");
         }
@@ -1739,6 +1853,7 @@ public class FfmpegMediaService {
         try {
             String ffmpegBin = resolveFfmpegBinary();
             double cursorSec = 0.0;
+            double totalDuration = 0.0;
             for (int i = 0; i < spec.clips().size(); i++) {
                 AiEditorClipSpec clip = spec.clips().get(i);
                 Path srcPath = resolveOrCacheInputMedia(clip.mediaUrl());
@@ -1747,6 +1862,10 @@ public class FfmpegMediaService {
                 }
 
                 double clipDur = Math.max(1.0, clip.endSec() - clip.startSec());
+                totalDuration += clipDur;
+                if (totalDuration > maxTotalDurationSeconds) {
+                    return MixOutcome.fail("Tổng thời lượng timeline vượt quá giới hạn " + (long) maxTotalDurationSeconds + " giây");
+                }
                 Path segPath = mediaDir.resolve(".tmp_ai_seg_" + rand + "_" + i + ".mp4");
                 tempSegments.add(segPath);
 
@@ -1829,7 +1948,7 @@ public class FfmpegMediaService {
                 cmd.add("-shortest");
                 cmd.add(segPath.toAbsolutePath().toString());
 
-                CommandResult segRes = commandRunner.run(cmd, Math.max(45L, timeoutSeconds));
+                CommandResult segRes = runCommand(cmd, Math.max(45L, timeoutSeconds));
                 if (segRes.exitCode() != 0 || !Files.isRegularFile(segPath)) {
                     return MixOutcome.fail("Chuẩn hóa cảnh #" + (i + 1) + " thất bại: " + truncateTail(segRes.output(), 320));
                 }
@@ -1868,7 +1987,7 @@ public class FfmpegMediaService {
                     "-movflags", "+faststart",
                     assembledBaseTmp.toAbsolutePath().toString()
             );
-            CommandResult concatRes = commandRunner.run(concatCmd, Math.max(60L, timeoutSeconds));
+            CommandResult concatRes = runCommand(concatCmd, Math.max(60L, timeoutSeconds));
             if (concatRes.exitCode() != 0 || !Files.isRegularFile(assembledBaseTmp)) {
                 return MixOutcome.fail("Ghép nối timeline thất bại: " + truncateTail(concatRes.output(), 320));
             }
@@ -1972,7 +2091,7 @@ public class FfmpegMediaService {
                 seiCmd.add("-bsf:v");
                 seiCmd.add("filter_units=remove_types=6");
                 seiCmd.add(dstPath.toAbsolutePath().toString());
-                CommandResult res = commandRunner.run(seiCmd, Math.max(90L, timeoutSeconds));
+                CommandResult res = runCommand(seiCmd, Math.max(90L, timeoutSeconds));
                 if (res.exitCode() == 0 && Files.isRegularFile(dstPath)) {
                     return MixOutcome.ok(dstPath.toAbsolutePath().toString());
                 }
@@ -1981,7 +2100,7 @@ public class FfmpegMediaService {
 
             List<String> plainCmd = new ArrayList<>(baseCmd);
             plainCmd.add(dstPath.toAbsolutePath().toString());
-            CommandResult res = commandRunner.run(plainCmd, Math.max(90L, timeoutSeconds));
+            CommandResult res = runCommand(plainCmd, Math.max(90L, timeoutSeconds));
             if (res.exitCode() != 0 || !Files.isRegularFile(dstPath)) {
                 return MixOutcome.fail("Xoá metadata video thất bại: " + truncateTail(res.output(), 320));
             }
@@ -2057,7 +2176,7 @@ public class FfmpegMediaService {
         cmd.add(dstPath.toAbsolutePath().toString());
 
         try {
-            CommandResult res = commandRunner.run(cmd, Math.max(240L, timeoutSeconds));
+            CommandResult res = runCommand(cmd, Math.max(240L, timeoutSeconds));
             if (res.exitCode() != 0 || !Files.isRegularFile(dstPath)) {
                 return MixOutcome.fail("Nâng chất lượng video thất bại: " + truncateTail(res.output(), 320));
             }
@@ -2079,11 +2198,17 @@ public class FfmpegMediaService {
             boolean muteOriginal,
             String outputStem
     ) {
-        if (!ffmpegEnabled || !isAvailable()) {
+        if (!ffmpegEnabled) {
             return MixOutcome.fail("FFmpeg / FFprobe binary chưa sẵn sàng trên máy chủ");
         }
         if (clipUrls == null || clipUrls.size() < 2) {
             return MixOutcome.fail("Cần ít nhất 2 clip để ghép video.");
+        }
+        if (clipUrls.size() > maxInputs) {
+            return MixOutcome.fail("Quá nhiều clip (tối đa " + maxInputs + ")");
+        }
+        if (!isAvailable()) {
+            return MixOutcome.fail("FFmpeg / FFprobe binary chưa sẵn sàng trên máy chủ");
         }
 
         int outW = 1280;
@@ -2105,6 +2230,7 @@ public class FfmpegMediaService {
         String rand = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
         String safeStem = sanitizeStem(outputStem, "stitch");
         List<Path> tempSegments = new ArrayList<>();
+        double totalDuration = 0.0;
         Path concatListTmp = mediaDir.resolve(".tmp_stitch_list_" + rand + ".txt");
         Path finalOut = mediaDir.resolve("stitch_" + safeStem + "_" + rand + ".mp4");
         String ffmpegBin = resolveFfmpegBinary();
@@ -2117,6 +2243,10 @@ public class FfmpegMediaService {
                 }
                 VideoStreamInfo info = inspectVideo(srcPath);
                 double clipDur = info.durationSeconds() > 0 ? info.durationSeconds() : DEFAULT_DURATION_SECONDS;
+                totalDuration += clipDur;
+                if (totalDuration > maxTotalDurationSeconds) {
+                    return MixOutcome.fail("Tổng thời lượng video vượt quá giới hạn " + (long) maxTotalDurationSeconds + " giây");
+                }
                 boolean keepAudio = !muteOriginal && info.hasAudio();
 
                 Path segPath = mediaDir.resolve(".tmp_stitch_seg_" + rand + "_" + i + ".mp4");
@@ -2162,7 +2292,7 @@ public class FfmpegMediaService {
                 cmd.add("-shortest");
                 cmd.add(segPath.toAbsolutePath().toString());
 
-                CommandResult res = commandRunner.run(cmd, Math.max(60L, timeoutSeconds));
+                CommandResult res = runCommand(cmd, Math.max(60L, timeoutSeconds));
                 if (res.exitCode() != 0 || !Files.isRegularFile(segPath)) {
                     return MixOutcome.fail("Chuẩn hóa clip #" + (i + 1) + " thất bại: " + truncateTail(res.output(), 320));
                 }
@@ -2183,7 +2313,7 @@ public class FfmpegMediaService {
                     "-movflags", "+faststart",
                     finalOut.toAbsolutePath().toString()
             );
-            CommandResult concatRes = commandRunner.run(concatCmd, Math.max(90L, timeoutSeconds));
+            CommandResult concatRes = runCommand(concatCmd, Math.max(90L, timeoutSeconds));
             if (concatRes.exitCode() != 0 || !Files.isRegularFile(finalOut)) {
                 return MixOutcome.fail("Ghép video thất bại: " + truncateTail(concatRes.output(), 320));
             }
@@ -2246,7 +2376,7 @@ public class FfmpegMediaService {
                         "-frames:v", "1",
                         tmpPath.toAbsolutePath().toString()
                 );
-                CommandResult res = commandRunner.run(cmd, Math.max(30L, timeoutSeconds));
+                CommandResult res = runCommand(cmd, Math.max(30L, timeoutSeconds));
                 if (res.exitCode() != 0 || !Files.isRegularFile(tmpPath) || Files.size(tmpPath) < 256) {
                     return MixOutcome.fail("Không trích xuất được frame cuối: " + truncate(res.output(), 200));
                 }
@@ -2455,7 +2585,7 @@ public class FfmpegMediaService {
             cmd.add("-shortest");
             cmd.add(tmpOut.toAbsolutePath().toString());
 
-            CommandResult res = commandRunner.run(cmd, Math.max(120L, timeoutSeconds));
+            CommandResult res = runCommand(cmd, Math.max(120L, timeoutSeconds));
             if (res.exitCode() != 0 || !Files.isRegularFile(tmpOut) || Files.size(tmpOut) < 1024) {
                 return MixOutcome.fail("Hậu kỳ MP4 thất bại: " + truncate(res.output(), 240));
             }

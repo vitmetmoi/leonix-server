@@ -31,6 +31,9 @@ public interface MediaAssetRepository extends JpaRepository<MediaAsset, Long> {
 
     List<MediaAsset> findByIdInAndUserId(List<Long> ids, Long userId);
 
+    @Query("SELECT a.url FROM MediaAsset a WHERE a.user.id = :userId AND a.url IS NOT NULL")
+    List<String> findUrlsByUserId(@Param("userId") Long userId);
+
     long countByProjectId(Long projectId);
 
     Optional<MediaAsset> findFirstByProjectIdOrderByCreatedAtDesc(Long projectId);

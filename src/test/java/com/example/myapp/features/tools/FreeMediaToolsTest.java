@@ -39,7 +39,8 @@ class FreeMediaToolsTest {
     void stitchVideos_requiresTwoClipsAndConditionallySavesLibraryAsset() {
         FfmpegMediaService ffmpeg = mock(FfmpegMediaService.class);
         AiJobService jobService = mock(AiJobService.class);
-        FreeMediaToolsService service = new FreeMediaToolsService(ffmpeg, jobService);
+        FreeMediaToolsService service = new FreeMediaToolsService(
+                ffmpeg, jobService, mock(com.example.myapp.features.upload.MediaOwnershipService.class));
         User user = User.builder().id(5L).email("tools@test.com").build();
 
         assertThrows(IllegalArgumentException.class, () ->
