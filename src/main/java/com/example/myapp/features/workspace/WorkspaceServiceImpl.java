@@ -91,7 +91,10 @@ public class WorkspaceServiceImpl implements WorkspaceService {
     @Override
     @Transactional(readOnly = true)
     public List<PromptTemplateResponse> listPrompts(String category, String serviceType, String query) {
-        return promptTemplateRepository.searchPrompts(category, serviceType, query)
+        return promptTemplateRepository.searchPrompts(
+                        normalizePromptFilter(category),
+                        normalizePromptFilter(serviceType),
+                        normalizePromptFilter(query))
                 .stream()
                 .map(this::mapToPromptResponse)
                 .collect(Collectors.toList());
@@ -152,6 +155,10 @@ public class WorkspaceServiceImpl implements WorkspaceService {
                 .createdAt(project.getCreatedAt())
                 .updatedAt(project.getUpdatedAt())
                 .build();
+    }
+
+    private static String normalizePromptFilter(String value) {
+        return value == null || value.isBlank() ? "" : value.trim().toLowerCase(java.util.Locale.ROOT);
     }
 
     private PromptTemplateResponse mapToPromptResponse(PromptTemplate prompt) {

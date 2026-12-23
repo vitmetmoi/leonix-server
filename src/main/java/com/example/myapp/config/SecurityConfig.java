@@ -61,6 +61,7 @@ public class SecurityConfig {
                     "/wallet/config",
                     "/webhooks/**",
                     "/prompts/**",
+                    "/sample-prompts/**",
                     "/scripts/config",
                     "/music/categories",
                     "/music/tracks",

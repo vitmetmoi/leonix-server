@@ -12,9 +12,9 @@ public interface PromptTemplateRepository extends JpaRepository<PromptTemplate, 
     List<PromptTemplate> findByIsSystemTrueOrderByCreatedAtDesc();
 
     @Query("SELECT p FROM PromptTemplate p WHERE " +
-           "(:category IS NULL OR LOWER(p.category) = LOWER(:category)) AND " +
-           "(:serviceType IS NULL OR LOWER(p.serviceType) = LOWER(:serviceType)) AND " +
-           "(:query IS NULL OR LOWER(p.title) LIKE LOWER(CONCAT('%', :query, '%')) OR LOWER(p.promptVi) LIKE LOWER(CONCAT('%', :query, '%'))) " +
+           "(:category = '' OR LOWER(p.category) = :category) AND " +
+           "(:serviceType = '' OR LOWER(p.serviceType) = :serviceType) AND " +
+           "(:query = '' OR LOWER(p.title) LIKE CONCAT('%', :query, '%') OR LOWER(p.promptVi) LIKE CONCAT('%', :query, '%')) " +
            "ORDER BY p.likesCount DESC, p.createdAt DESC")
     List<PromptTemplate> searchPrompts(
             @Param("category") String category,
