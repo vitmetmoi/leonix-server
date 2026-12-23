@@ -6,6 +6,7 @@ import com.example.myapp.features.admin.dto.*;
 import com.example.myapp.features.auth.User;
 import com.example.myapp.features.auth.UserRepository;
 import com.example.myapp.features.gateway.*;
+import com.example.myapp.features.mail.EmailService;
 import com.example.myapp.features.generator.AiJob;
 import com.example.myapp.features.generator.AiJobRepository;
 import com.example.myapp.features.voice.AiVoiceRepository;
@@ -53,6 +54,7 @@ public class AdminServiceImpl implements AdminService {
     private final AiUpstreamEndpointRepository upstreamEndpointRepository;
     private final AiModelPricingRepository pricingRepository;
     private final WalletService walletService;
+    private final EmailService emailService;
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper;
     private final OutboundUrlValidator outboundUrlValidator;
@@ -124,6 +126,45 @@ public class AdminServiceImpl implements AdminService {
                             .build();
                 })
                 .collect(Collectors.toList());
+    }
+
+    @Override
+    public AdminSendEmailResponse sendEmail(AdminSendEmailRequest request) {
+        if (request == null || request.getUserIds() == null || request.getUserIds().isEmpty()) {
+            throw new IllegalArgumentException("Vui lòng chọn ít nhất một người dùng");
+        }
+
+        List<Long> userIds = new ArrayList<>(new LinkedHashSet<>(request.getUserIds()));
+        if (userIds.size() > 200) {
+            throw new IllegalArgumentException("Mỗi lần chỉ có thể gửi tối đa 200 người dùng");
+        }
+
+        Map<Long, User> usersById = userRepository.findAllById(userIds).stream()
+                .collect(Collectors.toMap(User::getId, user -> user));
+        List<String> failedRecipients = new ArrayList<>();
+        int sentCount = 0;
+
+        for (Long userId : userIds) {
+            User user = usersById.get(userId);
+            if (user == null) {
+                failedRecipients.add("userId=" + userId);
+                continue;
+            }
+            try {
+                emailService.sendCustomEmail(user.getEmail(), user.getFullName(), request.getSubject(), request.getBody());
+                sentCount++;
+            } catch (Exception ex) {
+                log.warn("Custom admin email failed for user {} ({}): {}", user.getId(), user.getEmail(), ex.getMessage());
+                failedRecipients.add(user.getEmail());
+            }
+        }
+
+        return AdminSendEmailResponse.builder()
+                .requestedCount(userIds.size())
+                .sentCount(sentCount)
+                .failedCount(failedRecipients.size())
+                .failedRecipients(failedRecipients)
+                .build();
     }
 
     @Override
@@ -745,6 +786,16 @@ public class AdminServiceImpl implements AdminService {
                 .referenceId(payment.getPaymentId())
                 .description(description)
                 .build());
+
+        emailService.sendPaymentConfirmationEmail(
+                payment.getUser().getEmail(),
+                payment.getUser().getFullName(),
+                payment.getAmountVnd(),
+                payment.getCredits(),
+                payment.getPaymentId(),
+                payment.getTransferContent(),
+                payment.getPaidAt(),
+                newBalance);
     }
 
     private static String safeStr(String s) {

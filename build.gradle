@@ -28,7 +28,7 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-security'
-    implementation 'org.springframework.boot:spring-boot-starter-mail'
+    implementation 'com.resend:resend-java:4.35.0'
 
     // Load server/.env during local `bootRun`; production injects env vars via Docker Compose.
     developmentOnly 'me.paulschwarz:springboot3-dotenv:5.1.0'

@@ -3,6 +3,7 @@ package com.example.myapp.features.admin;
 import com.example.myapp.config.jwt.JwtUtils;
 import com.example.myapp.features.auth.User;
 import com.example.myapp.features.auth.UserRepository;
+import com.example.myapp.features.mail.EmailService;
 import com.example.myapp.features.wallet.Wallet;
 import com.example.myapp.features.wallet.WalletService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -23,6 +25,8 @@ import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -49,6 +53,9 @@ class AdminPaymentCrudTest {
 
     @Autowired
     private EntityManager entityManager;
+
+    @MockBean
+    private EmailService emailService;
 
     @Test
     void regularUserCannotAccessAdminPayments() throws Exception {
@@ -86,7 +93,6 @@ class AdminPaymentCrudTest {
 
         String adminJwt = jwtUtils.generateToken(admin.getEmail(), Map.of());
 
-        // 1. Admin creates a PENDING payment
         MvcResult createPendingRes = mockMvc.perform(post("/admin/payments")
                         .header("Authorization", "Bearer " + adminJwt)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -101,13 +107,11 @@ class AdminPaymentCrudTest {
         JsonNode pendingData = objectMapper.readTree(createPendingRes.getResponse().getContentAsString()).path("data");
         String pendingId = pendingData.path("paymentId").asText();
 
-        // 2. Filter & search payments via query/status
         mockMvc.perform(get("/admin/payments?status=PENDING&query=" + customer.getEmail())
                         .header("Authorization", "Bearer " + adminJwt))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].paymentId").value(pendingId));
 
-        // 3. Admin updates PENDING payment amount -> transition to COMPLETED credits customer wallet
         mockMvc.perform(put("/admin/payments/" + pendingId)
                         .header("Authorization", "Bearer " + adminJwt)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -117,20 +121,23 @@ class AdminPaymentCrudTest {
                 .andExpect(jsonPath("$.data.gateway").value("MBBank"))
                 .andExpect(jsonPath("$.data.referenceCode").value("FT_ADMIN_01"));
 
+        verify(emailService).sendPaymentConfirmationEmail(
+                eq(customer.getEmail()), eq(customer.getFullName()), eq(new BigDecimal("150000")),
+                eq(new BigDecimal("150000")), eq(pendingId), anyString(), any(),
+                argThat(balance -> balance != null && balance.compareTo(new BigDecimal("150000")) == 0));
+
         entityManager.flush();
         entityManager.clear();
 
         Wallet walletAfter = walletService.getOrCreateWallet(customer);
         assertEquals(0, BigDecimal.valueOf(150000).compareTo(walletAfter.getBalance()));
 
-        // 4. Attempting to modify amountVnd or revert status on COMPLETED payment returns 400
         mockMvc.perform(put("/admin/payments/" + pendingId)
                         .header("Authorization", "Bearer " + adminJwt)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"amountVnd\":10000,\"status\":\"CANCELLED\"}"))
                 .andExpect(status().isBadRequest());
 
-        // Metadata-only edit on COMPLETED payment is permitted
         mockMvc.perform(put("/admin/payments/" + pendingId)
                         .header("Authorization", "Bearer " + adminJwt)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -138,7 +145,6 @@ class AdminPaymentCrudTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.description").value("Ghi chú đối soát xong"));
 
-        // 5. Deleting a COMPLETED record requires force=true
         mockMvc.perform(delete("/admin/payments/" + pendingId)
                         .header("Authorization", "Bearer " + adminJwt))
                 .andExpect(status().isBadRequest());
@@ -147,7 +153,6 @@ class AdminPaymentCrudTest {
                         .header("Authorization", "Bearer " + adminJwt))
                 .andExpect(status().isOk());
 
-        // 6. Create second PENDING order -> cancel -> delete without force
         MvcResult secondRes = mockMvc.perform(post("/admin/payments")
                         .header("Authorization", "Bearer " + adminJwt)
                         .contentType(MediaType.APPLICATION_JSON)

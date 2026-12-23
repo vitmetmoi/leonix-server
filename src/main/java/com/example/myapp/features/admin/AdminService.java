@@ -12,6 +12,7 @@ import java.util.List;
 public interface AdminService {
     AdminOverviewResponse getOverview();
     List<AdminUserResponse> listUsers(String query, String role, int page, int size);
+    AdminSendEmailResponse sendEmail(AdminSendEmailRequest request);
     void adjustUserBalance(Long userId, BigDecimal amount, String reason);
     void updateUserRole(Long userId, String role);
     AdminUserResponse updateUser(Long userId, AdminUpdateUserRequest request);

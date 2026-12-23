@@ -39,6 +39,15 @@ public class AdminController {
         return ResponseEntity.ok(ApiResponse.success(adminService.listUsers(query, role, page, size)));
     }
 
+    @PostMapping("/emails/send")
+    public ResponseEntity<ApiResponse<AdminSendEmailResponse>> sendEmail(
+            @Valid @RequestBody AdminSendEmailRequest request
+    ) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Đã xử lý yêu cầu gửi email",
+                adminService.sendEmail(request)));
+    }
+
     @PostMapping("/users/{id}/adjust-balance")
     public ResponseEntity<ApiResponse<Void>> adjustBalance(
             @PathVariable Long id,

@@ -1,17 +1,9 @@
 package com.example.myapp.features.mail;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
-import org.springframework.mail.javamail.JavaMailSender;
-import org.springframework.mail.javamail.JavaMailSenderImpl;
-
-@Configuration
-public class MailConfig {
-
-    @Bean
-    @ConditionalOnMissingBean(JavaMailSender.class)
-    public JavaMailSender javaMailSender() {
-        return new JavaMailSenderImpl();
+/**
+ * Compatibility placeholder. Email delivery is configured by ResendConfig.
+ */
+public final class MailConfig {
+    private MailConfig() {
     }
 }

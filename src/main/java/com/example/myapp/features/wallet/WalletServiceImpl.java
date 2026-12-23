@@ -2,6 +2,7 @@ package com.example.myapp.features.wallet;
 
 import com.example.myapp.exception.ResourceNotFoundException;
 import com.example.myapp.features.auth.User;
+import com.example.myapp.features.mail.EmailService;
 import com.example.myapp.features.wallet.dto.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -38,6 +39,7 @@ public class WalletServiceImpl implements WalletService {
     private final WalletRepository walletRepository;
     private final PaymentRepository paymentRepository;
     private final WalletTransactionRepository walletTransactionRepository;
+    private final EmailService emailService;
 
     @Value("${app.payment.bank-code:MBBank}")
     private String configuredBankCode;
@@ -313,6 +315,18 @@ public class WalletServiceImpl implements WalletService {
                 .description("Nạp tiền tự động qua SePay (" + gatewayLabel + "): " + payment.getTransferContent())
                 .build();
         walletTransactionRepository.save(tx);
+
+        // Send exactly once after the payment transition, wallet credit, and ledger entry succeed.
+        // EmailService handles provider failures so a Resend outage cannot roll back the payment.
+        emailService.sendPaymentConfirmationEmail(
+                payment.getUser().getEmail(),
+                payment.getUser().getFullName(),
+                payment.getAmountVnd(),
+                payment.getCredits(),
+                payment.getPaymentId(),
+                payment.getTransferContent(),
+                payment.getPaidAt(),
+                newBalance);
 
         log.info("SePay payment {} credited successfully: userId={}, credits={}, newBalance={}, sepayId={}",
                 payment.getPaymentId(), payment.getUser().getId(), payment.getCredits(), newBalance, webhookRequest.getId());

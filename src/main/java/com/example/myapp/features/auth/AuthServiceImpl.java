@@ -122,7 +122,7 @@ public class AuthServiceImpl implements AuthService {
         // Initialize wallet
         walletService.getOrCreateWallet(saved);
 
-        // Send welcome email via SMTP
+        // Send welcome email via Resend
         emailService.sendWelcomeEmail(saved.getEmail(), saved.getFullName());
 
         return saved;
@@ -163,7 +163,7 @@ public class AuthServiceImpl implements AuthService {
         // Initialize wallet
         walletService.getOrCreateWallet(saved);
 
-        // Send welcome email via SMTP
+        // Send welcome email via Resend
         emailService.sendWelcomeEmail(saved.getEmail(), saved.getFullName());
 
         Map<String, Object> claims = new HashMap<>();

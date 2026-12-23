@@ -3,6 +3,7 @@ package com.example.myapp.features.wallet;
 import com.example.myapp.config.jwt.JwtUtils;
 import com.example.myapp.features.auth.User;
 import com.example.myapp.features.auth.UserRepository;
+import com.example.myapp.features.mail.EmailService;
 import com.example.myapp.features.wallet.dto.SepayWebhookRequest;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -23,6 +25,10 @@ import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -62,6 +68,9 @@ class WalletSepayPaymentTest {
 
     @Autowired
     private EntityManager entityManager;
+
+    @MockBean
+    private EmailService emailService;
 
     @Test
     void extractTransferCode_parsesNoisyBankAndMomoMemos() {
@@ -188,6 +197,16 @@ class WalletSepayPaymentTest {
                 .andExpect(jsonPath("$.data.status").value("COMPLETED"))
                 .andExpect(jsonPath("$.data.sepayId").value(778899001L));
 
+        verify(emailService, times(1)).sendPaymentConfirmationEmail(
+                eq(user.getEmail()),
+                eq(user.getFullName()),
+                any(),
+                any(),
+                eq(paymentId),
+                eq(transferContent),
+                any(),
+                any());
+
         entityManager.flush();
         entityManager.clear();
 
@@ -204,6 +223,9 @@ class WalletSepayPaymentTest {
                         .content(objectMapper.writeValueAsString(webhookPayload)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("COMPLETED"));
+
+        verify(emailService, times(1)).sendPaymentConfirmationEmail(
+                any(), any(), any(), any(), eq(paymentId), eq(transferContent), any(), any());
 
         entityManager.flush();
         entityManager.clear();

@@ -12,17 +12,6 @@ spring:
     multipart:
       max-file-size: 550MB
       max-request-size: 550MB
-  mail:
-    host: ${MAIL_HOST:smtp.gmail.com}
-    port: ${MAIL_PORT:587}
-    username: ${MAIL_USERNAME:}
-    password: ${MAIL_PASSWORD:}
-    properties:
-      mail:
-        smtp:
-          auth: true
-          starttls:
-            enable: true
 
 springdotenv:
   enabled: true
@@ -79,14 +68,7 @@ google:
   scope: openid, profile, email
   redirect-uri: "{baseUrl}/api/auth/oauth2/callback/{registrationId}"
 
-mail:
-  host: ${MAIL_HOST:smtp.gmail.com}
-  port: ${MAIL_PORT:587}
-  username: ${MAIL_USERNAME:}
-  password: ${MAIL_PASSWORD:}
-  properties:
-    mail:
-      smtp:
-        auth: true
-        starttls:
-          enable: true
+resend:
+  api-key: ${RESEND_API_KEY:}
+  from-email: ${RESEND_FROM_EMAIL:noreply@leonixstudio.com}
+  from-name: ${RESEND_FROM_NAME:Leonix Studio / LeoNix}
